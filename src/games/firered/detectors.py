@@ -1,0 +1,80 @@
+from dataclasses import dataclass
+import cv2
+import numpy as np
+from src.core.models import NormalizedROI
+from src.games.firered.profile import FireRedStarterProfile
+
+
+@dataclass(frozen=True)
+class ShinyEvaluation:
+    is_shiny: bool
+    gold_star_ratio: float
+    cyan_border_ratio: float
+
+
+class FireRedStarterDetector:
+    """Computer vision checks for FireRed starter hunting."""
+
+    def __init__(self, profile: FireRedStarterProfile) -> None:
+        self._profile = profile
+
+    def is_lab_screen(self, frame: np.ndarray) -> bool:
+        return self._matches_reference_bgr(
+            frame=frame,
+            roi=self._profile.rois.lab_table,
+            reference_bgr=self._profile.reference_lab_table_bgr,
+        )
+
+    def is_summary_screen(self, frame: np.ndarray) -> bool:
+        header_matches = self._matches_reference_bgr(
+            frame=frame,
+            roi=self._profile.rois.summary_header,
+            reference_bgr=self._profile.reference_summary_header_bgr,
+        )
+        if not header_matches:
+            return False
+
+        portrait_crop = self._profile.rois.portrait_border.crop(frame)
+        white_mask = cv2.inRange(portrait_crop, np.array([245, 245, 245]), np.array([255, 255, 255]))
+        white_ratio = float(np.count_nonzero(white_mask)) / float(white_mask.size)
+        return white_ratio >= 0.35
+
+    def evaluate_summary(self, frame: np.ndarray) -> ShinyEvaluation:
+        gold_star_ratio = self._compute_gold_star_ratio(frame)
+        cyan_border_ratio = self._compute_cyan_border_ratio(frame)
+
+        is_shiny = (
+            gold_star_ratio >= self._profile.thresholds.shiny_star_min_gold_ratio
+            and cyan_border_ratio >= self._profile.thresholds.shiny_border_min_cyan_ratio
+        )
+
+        return ShinyEvaluation(
+            is_shiny=is_shiny,
+            gold_star_ratio=round(gold_star_ratio, 4),
+            cyan_border_ratio=round(cyan_border_ratio, 4),
+        )
+
+    def _matches_reference_bgr(
+        self,
+        frame: np.ndarray,
+        roi: NormalizedROI,
+        reference_bgr: tuple[int, int, int],
+    ) -> bool:
+        crop = roi.crop(frame)
+        mean_bgr = crop.mean(axis=(0, 1))
+        diff = float(np.linalg.norm(mean_bgr - np.array(reference_bgr, dtype=np.float64)))
+        return diff <= self._profile.thresholds.screen_match_max_bgr_diff
+
+    def _compute_gold_star_ratio(self, frame: np.ndarray) -> float:
+        star_crop = self._profile.rois.shiny_star.crop(frame)
+        hsv = cv2.cvtColor(star_crop, cv2.COLOR_BGR2HSV)
+        # Gold/yellow star in OpenCV HSV: Hue [15..38], high saturation and brightness
+        mask = cv2.inRange(hsv, np.array([15, 90, 170]), np.array([38, 255, 255]))
+        return float(np.count_nonzero(mask)) / float(mask.size)
+
+    def _compute_cyan_border_ratio(self, frame: np.ndarray) -> float:
+        border_crop = self._profile.rois.portrait_border.crop(frame)
+        hsv = cv2.cvtColor(border_crop, cv2.COLOR_BGR2HSV)
+        # Shiny summary portrait border in OpenCV HSV: Cyan/Aqua Hue [80..108]
+        mask = cv2.inRange(hsv, np.array([80, 45, 160]), np.array([108, 255, 255]))
+        return float(np.count_nonzero(mask)) / float(mask.size)
