@@ -104,15 +104,32 @@ Nesta etapa, você já pode validar a conexão da sua placa de captura e coletar
 
 ---
 
-## Roadmap
+## Roadmap / Backlog
 
-- [x] Script de diagnóstico de captura de vídeo e coleta de *fixtures* (`scripts/test_capture.py`)
-- [ ] Máquina de estados finitos principal, eventos de domínio e interfaces `ControllerPort` / `VideoCapturePort`
-- [ ] Firmware USB HID da Raspberry Pi Pico + protocolo serial UART
-- [ ] Utilitário de calibração de ROIs (`scripts/calibrate_roi.py`)
-- [ ] Rotina de Iniciais (*Starters*) e detector de *shiny* no *Summary* para *Pokémon FireRed*
-- [ ] Rotinas de Encontros Estáticos e captura automática em Rotas Selvagens para *Pokémon FireRed*
-- [ ] Suíte de testes automatizados (`pytest`) usando *fixtures* offline
+### Fase 1 — Núcleo & Hardware
+- [x] Arquitetura Ports & Adapters, motor de estados (`BotEngine`) e suíte de testes unitários (`pytest`).
+- [x] Calibrador interativo de ROIs (`calibrate_roi.py`) e Modo Sombra ao vivo (`live_shadow.py`).
+- [ ] Integração física com Raspberry Pi Pico (USB HID) + conversor serial CP2102 (`PicoSerialControllerAdapter`).
+
+### Fase 2 — Rotinas Pokémon FireRed / LeafGreen
+- [x] **Shiny Hunt de Iniciais (Soft-Reset):** Detecção dupla (estrela dourada + moldura ciano) e reinício automático com perfil calibrado para Charmander.
+- [ ] **Expansão de Perfis de Iniciais:** Calibração de ROIs e cores de referência para Bulbasaur e Squirtle.
+- [ ] **Busca por Nature Específica:** Leitura da *Nature* na aba *Trainer Memo* do *Summary* (para iniciais, presentes e encontros selvagens), encerrando ao encontrar uma das *Natures* desejadas.
+- [ ] **Treinamento de EVs Automatizado:** Ciclo de batalha em rotas fixas com leitura da caixa de derrota/XP, cálculo automático de KOs necessários (considerando *Macho Brace* e *Pokérus*) e parada exata ao atingir a meta (ex.: `252` EVs).
+
+### Fase 3 — Interface & Modos de Exibição
+- [ ] **Tela de Seleção (Launcher):** Interface inicial para escolher o jogo, a rotina, os parâmetros da tarefa, o hardware (`Dry-Run` vs `Pico COMx`) e o modo de visualização.
+- [ ] **Modo Compacto (HUD Nativo):** Janela minimizável exibindo apenas o vídeo do Switch com as informações e ROIs sobrepostas na tela.
+- [ ] **Modo Dashboard Estilizado:** Interface visual completa com sprite do alvo, contadores em tempo real, histórico de tentativas/Natures e controles de Pausa/Parada.
+
+### Fase 4 — Streaming & Gravação (OBS Studio)
+- [ ] **Exportador de Métricas:** Atualização atômica em tempo real de arquivos `.txt` (`Texto GDI+`) e `state.json` (tentativas, cronômetro, ritmo de resets/hora e probabilidade acumulada).
+- [ ] **Overlay Transparente:** Layout HTML/CSS para *Browser Source* no OBS Studio com moldura calibrada e alerta visual de *shiny*.
+- [ ] **Replay Buffer de Vídeo:** Gravação circular em memória salvando automaticamente um clipe `.mp4` no momento em que um *shiny* for detectado.
+
+### Fase 5 — Expansão para Outros Jogos
+- [ ] **Pokémon Sword & Shield:** Detecção por *time-delta* em encontros estáticos/selvagens, Dynamax Adventures e ciclo de ovos (Método Masuda).
+- [ ] **Pokémon Scarlet & Violet:** Automação de piquenique/ovos (Método Masuda), Mass Outbreaks (*Let's Go*) e *Mass Release* de Boxes.
 
 ---
 

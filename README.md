@@ -102,15 +102,32 @@ Right now, you can validate your capture card connection and collect reference f
 
 ---
 
-## Roadmap
+## Roadmap / Backlog
 
-- [x] Video capture diagnostic script & reference fixture capture (`scripts/test_capture.py`)
-- [ ] Core finite state machine, domain events, and `ControllerPort` / `VideoCapturePort` interfaces
-- [ ] Raspberry Pi Pico USB HID firmware + UART serial protocol
-- [ ] ROI calibration utility (`scripts/calibrate_roi.py`)
-- [ ] *Pokémon FireRed* Starter routine & Summary shiny detector
-- [ ] *Pokémon FireRed* Static Encounter & Wild Route auto-capture routines
-- [ ] Automated test suite (`pytest`) using offline image fixtures
+### Phase 1 — Core & Hardware
+- [x] Ports & Adapters architecture, state machine engine (`BotEngine`), and unit test suite (`pytest`).
+- [x] Interactive ROI calibrator (`calibrate_roi.py`) and live Shadow Mode (`live_shadow.py`).
+- [ ] Physical integration with Raspberry Pi Pico (USB HID) + CP2102 USB-to-TTL serial adapter (`PicoSerialControllerAdapter`).
+
+### Phase 2 — Pokémon FireRed / LeafGreen Routines
+- [x] **Starter Shiny Hunt (Soft-Reset):** Dual-criteria shiny detection (gold star + cyan portrait border) and automated reset loop calibrated for Charmander.
+- [ ] **Additional Starter Profiles:** ROI and reference color calibration for Bulbasaur and Squirtle.
+- [ ] **Target Nature Hunting:** Reading the Pokémon's *Nature* from the *Trainer Memo* tab in the *Summary* screen (starters, gift Pokémon, and wild encounters), stopping when a target *Nature* is found.
+- [ ] **Automated EV Training:** Fixed-route battle loop reading defeat/XP text boxes, calculating exact required KOs (accounting for *Macho Brace* and *Pokérus*), and stopping precisely at the target EV threshold (e.g., `252` EVs).
+
+### Phase 3 — UI & Display Modes
+- [ ] **Selection Launcher:** Startup screen to choose the game, routine, task parameters, hardware driver (`Dry-Run` vs `Pico COMx`), and display mode.
+- [ ] **Compact Mode (Native HUD):** Minimizable window displaying only the Switch video feed with live status HUD and ROI overlays.
+- [ ] **Stylized Dashboard Mode:** Full visual interface featuring target sprites, live telemetry counters, attempt/Nature logs, and Pause/Stop controls.
+
+### Phase 4 — Streaming & Recording (OBS Studio)
+- [ ] **Real-Time Metrics Exporter:** Atomic updates for individual `.txt` files (`GDI+ Text`) and `state.json` (attempts, timer, resets/hour, and cumulative odds).
+- [ ] **Transparent Browser Source Overlay:** HTML/CSS overlay layout for OBS Studio with calibrated game framing and shiny alert animations.
+- [ ] **Circular Video Replay Buffer:** In-memory rolling video buffer that automatically saves an `.mp4` clip upon shiny detection.
+
+### Phase 5 — Multi-Game Expansion
+- [ ] **Pokémon Sword & Shield:** Battle-entry *time-delta* shiny detection for static/wild encounters, Dynamax Adventures, and Masuda Method egg hatching.
+- [ ] **Pokémon Scarlet & Violet:** Picnic egg collection & hatching (Masuda Method), Mass Outbreaks (*Let's Go* auto-battles), and Box Mass Release.
 
 ---
 
