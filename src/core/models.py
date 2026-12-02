@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from enum import Enum
-import time
-import numpy as np
+from typing import Any
 
 
 class Button(str, Enum):
@@ -25,8 +25,6 @@ class Button(str, Enum):
 
 @dataclass(frozen=True)
 class NormalizedROI:
-    """Region of interest defined in normalized [0.0, 1.0] coordinates."""
-
     x: float
     y: float
     width: float
@@ -38,23 +36,44 @@ class NormalizedROI:
         if not (0.0 < self.width <= 1.0 and 0.0 < self.height <= 1.0):
             raise ValueError("ROI dimensions (width, height) must be within (0.0, 1.0].")
         if self.x + self.width > 1.0001 or self.y + self.height > 1.0001:
-            raise ValueError("ROI bounds exceed normalized frame dimensions.")
+            raise ValueError("ROI exceeds normalized image bounds [0.0, 1.0].")
 
-    def crop(self, frame: np.ndarray) -> np.ndarray:
-        frame_height, frame_width = frame.shape[:2]
-        x1 = int(round(self.x * frame_width))
-        y1 = int(round(self.y * frame_height))
-        x2 = min(frame_width, int(round((self.x + self.width) * frame_width)))
-        y2 = min(frame_height, int(round((self.y + self.height) * frame_height)))
+    def crop(self, frame: Any) -> Any:
+        h, w = frame.shape[:2]
+        x1 = int(round(self.x * w))
+        y1 = int(round(self.y * h))
+        x2 = int(round((self.x + self.width) * w))
+        y2 = int(round((self.y + self.height) * h))
         return frame[y1:y2, x1:x2]
 
 
 @dataclass
 class HuntStats:
     attempts: int = 0
-    shinies_found: int = 0
-    started_at: float = field(default_factory=time.monotonic)
+    previous_elapsed_seconds: float = 0.0
+    session_started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    status: str = "IN_PROGRESS"
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
-    def elapsed_seconds(self) -> float:
-        return time.monotonic() - self.started_at
+    def total_elapsed_seconds(self) -> float:
+        current_run = max(0.0, (datetime.now(timezone.utc) - self.session_started_at).total_seconds())
+        return self.previous_elapsed_seconds + current_run
+
+    def format_elapsed(self) -> str:
+        total = int(self.total_elapsed_seconds)
+        hours, remainder = divmod(total, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+
+@dataclass
+class HuntSession:
+    session_id: str
+    attempts: int
+    elapsed_seconds: float
+    created_at: str
+    updated_at: str
+    status: str = "IN_PROGRESS"
+    metadata: dict[str, Any] = field(default_factory=dict)

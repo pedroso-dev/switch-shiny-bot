@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from types import TracebackType
 import numpy as np
-from src.core.models import Button
+from src.core.models import Button, HuntSession
 
 
 class VideoCapturePort(ABC):
@@ -71,3 +71,16 @@ class ControllerPort(ABC):
     ) -> None:
         self.release_all()
         self.disconnect()
+        
+class HuntRepositoryPort(ABC):
+    @abstractmethod
+    def load(self, session_id: str) -> HuntSession | None:
+        """Load a previously saved hunt session, or None if it does not exist."""
+
+    @abstractmethod
+    def save(self, session: HuntSession) -> None:
+        """Persist the current hunt session state."""
+
+    @abstractmethod
+    def delete(self, session_id: str) -> None:
+        """Remove a saved hunt session."""

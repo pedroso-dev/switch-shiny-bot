@@ -4,11 +4,13 @@ from pathlib import Path
 import yaml
 from src.adapters.capture.opencv_capture import ImageFixtureCaptureAdapter, OpenCVCaptureAdapter
 from src.adapters.controller.mock_controller import MockControllerAdapter
+from src.adapters.persistence.json_hunt_repository import JsonHuntRepository
 from src.core.engine import BotEngine
 from src.core.ports import ControllerPort, VideoCapturePort
 from src.games.firered.detectors import FireRedStarterDetector
 from src.games.firered.profile import FireRedStarterProfile
 from src.games.firered.starter_routine import FireRedStarterRoutine
+
 
 
 def configure_logging() -> None:
@@ -45,6 +47,19 @@ def build_controller(hardware_cfg: dict, dry_run: bool) -> ControllerPort:
 
 def main() -> None:
     configure_logging()
+    
+    default_session_id = f"firered_starter_{profile_path.stem}"
+    session_id = args.session_id or default_session_id
+    repository = JsonHuntRepository(base_dir=Path("data/sessions"))
+    
+    engine = BotEngine(
+        capture=capture,
+        controller=controller,
+        routine=routine,
+        repository=repository,
+        session_id=session_id,
+        reset_stats=args.reset_stats,
+    )
 
     parser = argparse.ArgumentParser(description="Switch Shiny Bot")
     parser.add_argument(
@@ -70,6 +85,17 @@ def main() -> None:
         default=None,
         help="Diretório com PNGs para simular a captura offline.",
     )
+    parser.add_argument(
+        "--session-id",
+        type=str,
+        default=None,
+        help="Identificador da sessão para salvar/retomar progresso (padrão: gerado pelo perfil).",
+)
+    parser.add_argument(
+        "--reset-stats",
+        action="store_true",
+        help="Zera o contador salvo da sessão antes de iniciar.",
+)
     args = parser.parse_args()
 
     with args.hardware.open("r", encoding="utf-8") as file:
