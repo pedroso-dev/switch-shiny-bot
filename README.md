@@ -1,8 +1,8 @@
 # switch-shiny-bot
 
-An extensible, hardware-in-the-loop automated shiny hunting bot for **unmodified Nintendo Switch** consoles, powered by OpenCV computer vision, a finite state machine in Python, and USB HID controller emulation via Raspberry Pi Pico.
+An extensible, hardware-in-the-loop automated shiny hunting bot for **unmodified Nintendo Switch** consoles, powered by OpenCV computer vision, a finite state machine in Python, persistent session tracking, and USB HID controller emulation via Raspberry Pi Pico.
 
-> **Status:** Active Development — Video capture diagnostics and reference frame pipeline implemented; microcontroller HID firmware and hunting routines in progress.
+> **Status:** Active Development — Core state machine engine, FireRed starter shiny detection, live Shadow Mode, and persistent session storage implemented; microcontroller USB HID firmware integration pending hardware arrival.
 
 ---
 
@@ -11,9 +11,10 @@ An extensible, hardware-in-the-loop automated shiny hunting bot for **unmodified
 - **100% Stock Console Safe:** No custom firmware (CFW) or hardware console mods required. The PC reads the HDMI output via capture card and sends controller inputs through an emulated USB gamepad.
 - **Multi-Game & Multi-Mode Architecture:** Built around a game-agnostic state machine and `Ports & Adapters` boundaries to support:
   - **Starters** (soft-reset + Summary screen verification)
-  - **Static Encounters** (interaction + battle sparkle/timing detection)
-  - **Wild Route Patrols** (automated grass movement, flee loops, auto-capture, and post-capture save)
-- **Hardware-Decoupled & Testable:** Core decision logic and computer vision detectors run against recorded image fixtures (`dry-run` / `replay` modes) without requiring live console hardware.
+  - **Static Encounters & Nature Filtering** (interaction + Summary *Trainer Memo* verification)
+  - **EV Training & Wild Route Patrols** (automated battle loops, exact KO tracking, and auto-capture)
+- **Cross-Session Persistence:** Automatically saves attempt counts, elapsed time, and routine metadata in atomic JSON session files (`data/sessions/`) so multi-day hunts resume seamlessly where you left off.
+- **Hardware-Decoupled & Testable:** Core decision logic and computer vision detectors run against recorded image fixtures (`dry-run` / `replay` modes) and automated `pytest` suites without requiring live console hardware.
 
 ---
 
@@ -23,29 +24,36 @@ An extensible, hardware-in-the-loop automated shiny hunting bot for **unmodified
 flowchart LR
     Switch[Nintendo Switch Dock] -->|HDMI Video| CapCard[USB Capture Card]
     CapCard -->|OpenCV Frames| Core[Python State Machine & Vision]
+    Core <-->|Atomic JSON| Storage[(Session Storage)]
     Core -->|UART Serial Commands| TTL[CP2102 USB-TTL]
     TTL -->|TX / RX / GND| Pico[Raspberry Pi Pico RP2040]
     Pico -->|USB HID Gamepad| Switch
 ```
 
-### Planned Repository Layout
+### Repository Layout
 
 ```text
 switch-shiny-bot/
+├── data/
+│   └── sessions/              # Local gitignored JSON files storing multi-day hunt progress
 ├── profiles/                  # Declarative YAML configs (hardware, ROIs, delays, hunt policies)
 │   ├── hardware.example.yaml
 │   └── firered/
-│       ├── starters/
-│       ├── statics/
-│       └── routes/
+│       └── starters/
+│           └── charmander.yaml
 ├── src/
-│   ├── core/                  # Game-agnostic state machine, domain events, and port interfaces
-│   ├── adapters/              # Pico serial driver, OpenCV capture, telemetry & alerts
+│   ├── main.py                # CLI entry point (--dry-run, --session-id, --reset-stats)
+│   ├── core/                  # Game-agnostic state machine (BotEngine), models, and port interfaces
+│   ├── adapters/              # OpenCV capture, Pico/Mock controllers, and JSON session repository
 │   └── games/
-│       └── firered/           # FireRed-specific routines and shiny detectors
+│       └── firered/           # FireRed-specific routines, profiles, and shiny detectors
 ├── scripts/
-│   └── test_capture.py        # Capture device discovery, FPS diagnostics, and fixture grabber
+│   ├── test_capture.py        # Capture device discovery, FPS diagnostics, and fixture grabber
+│   ├── calibrate_roi.py       # Interactive normalized ROI selector and BGR/HSV color sampler
+│   └── live_shadow.py         # Non-intrusive real-time ROI & detector overlay on live capture
 └── tests/
+    ├── core/                  # Engine, adapter, and session persistence unit tests
+    ├── games/firered/         # Detector validation tests
     └── fixtures/              # Reference frames for offline detector and state-machine tests
 ```
 
@@ -57,7 +65,7 @@ switch-shiny-bot/
 
 | Component | Purpose |
 | :--- | :--- |
-| **Nintendo Switch + Dock** | Target console running the game |
+| **Nintendo Switch / Switch 2 + Dock** | Target console running the game (keep HDR disabled on Switch 2 for accurate color thresholds) |
 | **HDMI to USB Capture Card** | Streams console video feed to the host PC |
 | **Raspberry Pi Pico H (Pre-soldered headers)** | Emulates a wired Switch controller via USB HID |
 | **CP2102 USB-to-TTL Serial Converter** | Bridges serial commands from PC to Pico UART |
@@ -76,9 +84,7 @@ switch-shiny-bot/
 
 ---
 
-## Getting Started (Current Milestone)
-
-Right now, you can validate your capture card connection and collect reference frames from your Switch:
+## Getting Started
 
 1. **Clone the repository and create a virtual environment:**
    ```powershell
@@ -100,6 +106,24 @@ Right now, you can validate your capture card connection and collect reference f
    - Select the video device index corresponding to your Nintendo Switch.
    - Press **`s`** to save clean reference frames to `tests/fixtures/` or **`q`** to quit.
 
+4. **Calibrate ROIs or preview live detection (Shadow Mode):**
+   ```powershell
+   python scripts/calibrate_roi.py
+   python scripts/live_shadow.py
+   ```
+
+5. **Run the bot in Dry-Run mode & run the test suite:**
+   ```powershell
+   # Simulates button presses without requiring the Raspberry Pi Pico connected
+   python -m src.main --dry-run
+
+   # Start a fresh counter for the current session
+   python -m src.main --dry-run --reset-stats
+
+   # Run unit and fixture tests
+   pytest
+   ```
+
 ---
 
 ## Roadmap / Backlog
@@ -107,6 +131,7 @@ Right now, you can validate your capture card connection and collect reference f
 ### Phase 1 — Core & Hardware
 - [x] Ports & Adapters architecture, state machine engine (`BotEngine`), and unit test suite (`pytest`).
 - [x] Interactive ROI calibrator (`calibrate_roi.py`) and live Shadow Mode (`live_shadow.py`).
+- [x] Persistent hunt session storage and automatic cross-day resume (`JsonHuntRepository`, `--session-id`, `--reset-stats`).
 - [ ] Physical integration with Raspberry Pi Pico (USB HID) + CP2102 USB-to-TTL serial adapter (`PicoSerialControllerAdapter`).
 
 ### Phase 2 — Pokémon FireRed / LeafGreen Routines

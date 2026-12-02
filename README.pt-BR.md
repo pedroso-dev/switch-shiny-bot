@@ -1,21 +1,20 @@
 # switch-shiny-bot
 
-[English](README.md) | **Português (Brasil)**
+Bot automatizado de *shiny hunting* extensível (*hardware-in-the-loop*) para consoles **Nintendo Switch originais (sem desbloqueio)**, movido por visão computacional com OpenCV, máquina de estados finitos em Python, persistência de sessões e emulação de controle USB HID via Raspberry Pi Pico.
 
-Um bot extensível de *shiny hunting* automatizado (*hardware-in-the-loop*) para consoles **Nintendo Switch originais (sem desbloqueio)**, utilizando visão computacional com OpenCV, máquina de estados finitos em Python e emulação de controle USB HID via Raspberry Pi Pico.
-
-> **Status:** Em desenvolvimento ativo — Script de diagnóstico de captura de vídeo e pipeline de *frames* de referência implementados; firmware HID do microcontrolador e rotinas de caça em andamento.
+> **Status:** Em Desenvolvimento Ativo — Motor principal de máquina de estados, detecção de *shiny* para iniciais de *FireRed*, Modo Sombra ao vivo e armazenamento persistente de sessões implementados; integração do firmware USB HID do microcontrolador aguardando a chegada do hardware.
 
 ---
 
 ## Destaques
 
-- **100% Seguro para Consoles Originais:** Sem necessidade de *custom firmware* (CFW) ou modificações físicas no console. O PC lê a saída HDMI via placa de captura e envia comandos através de um controle USB emulado.
-- **Arquitetura Multi-Jogo e Multi-Modo:** Construído em torno de uma máquina de estados agnóstica ao jogo e fronteiras `Ports & Adapters` para suportar:
-  - **Iniciais (*Starters*):** *soft-reset* + verificação visual na tela de *Summary*.
-  - **Encontros Estáticos:** interação + detecção de brilho (*sparkles*) e tempo de animação em batalha.
-  - **Rotas Selvagens (Mato Alto):** patrulha automatizada no mato, fuga de encontros comuns, captura automática de *shinies* e salvamento pós-captura.
-- **Desacoplado de Hardware e Testável:** A lógica principal de decisão e os detectores de visão computacional executam contra imagens gravadas (modos `dry-run` / `replay`) sem exigir o console conectado.
+- **100% Seguro para Consoles Originais:** Não requer desbloqueio (CFW) nem modificações físicas no console. O PC lê a saída HDMI pela placa de captura e envia comandos por meio de um controle USB emulado.
+- **Arquitetura Multi-Jogo e Multi-Modo:** Construído em torno de uma máquina de estados agnóstica de jogo e fronteiras `Ports & Adapters` para suportar:
+  - **Iniciais** (*soft-reset* + verificação da tela de *Summary*)
+  - **Encontros Estáticos e Filtro de Nature** (interação + verificação da aba *Trainer Memo* no *Summary*)
+  - **Treinamento de EVs e Patrulha em Rotas Selvagens** (ciclos automáticos de batalha, contagem exata de KOs e captura automática)
+- **Persistência Entre Sessões:** Salva automaticamente o número de tentativas, o tempo decorrido e os metadados da rotina em arquivos JSON atômicos (`data/sessions/`), permitindo retomar caçadas de vários dias exatamente de onde pararam.
+- **Desacoplado de Hardware e Testável:** A lógica central de decisão e os detectores de visão computacional rodam sobre imagens de referência gravadas (modos `dry-run` / `replay`) e suítes automatizadas com `pytest`, sem exigir o hardware ao vivo.
 
 ---
 
@@ -23,50 +22,57 @@ Um bot extensível de *shiny hunting* automatizado (*hardware-in-the-loop*) para
 
 ```mermaid
 flowchart LR
-    Switch[Nintendo Switch Dock] -->|Vídeo HDMI| CapCard[Placa de Captura USB]
+    Switch[Dock do Nintendo Switch] -->|Vídeo HDMI| CapCard[Placa de Captura USB]
     CapCard -->|Frames OpenCV| Core[Máquina de Estados & Visão Python]
-    Core -->|Comandos Seriais UART| TTL[Conversor USB-TTL CP2102]
+    Core <-->|JSON Atômico| Storage[(Persistência de Sessões)]
+    Core -->|Comandos Seriais UART| TTL[Conversor CP2102 USB-TTL]
     TTL -->|TX / RX / GND| Pico[Raspberry Pi Pico RP2040]
     Pico -->|Controle USB HID| Switch
 ```
 
-### Estrutura Planejada do Repositório
+### Estrutura do Repositório
 
 ```text
 switch-shiny-bot/
-├── profiles/                  # Configurações declarativas YAML (hardware, ROIs, delays, políticas)
+├── data/
+│   └── sessions/              # Arquivos JSON locais (ignorados no Git) com o progresso acumulado
+├── profiles/                  # Configurações declarativas YAML (hardware, ROIs, tempos, regras)
 │   ├── hardware.example.yaml
 │   └── firered/
-│       ├── starters/
-│       ├── statics/
-│       └── routes/
+│       └── starters/
+│           └── charmander.yaml
 ├── src/
-│   ├── core/                  # Máquina de estados agnóstica, eventos de domínio e interfaces (Ports)
-│   ├── adapters/              # Driver serial da Pico, captura OpenCV, telemetria e alertas
+│   ├── main.py                # Ponto de entrada CLI (--dry-run, --session-id, --reset-stats)
+│   ├── core/                  # Máquina de estados (BotEngine), modelos de domínio e portas
+│   ├── adapters/              # Captura OpenCV, controles Pico/Mock e repositório JSON
 │   └── games/
-│       └── firered/           # Rotinas e detectores específicos de Pokémon FireRed
+│       └── firered/           # Rotinas, perfis e detectores específicos do FireRed
 ├── scripts/
-│   └── test_capture.py        # Descoberta de dispositivos de vídeo, diagnóstico de FPS e captura de fixtures
+│   ├── test_capture.py        # Diagnóstico da placa de captura, FPS e coleta de fixtures
+│   ├── calibrate_roi.py       # Seletor interativo de ROIs normalizadas e amostragem BGR/HSV
+│   └── live_shadow.py         # Sobreposição não intrusiva das ROIs e detectores ao vivo
 └── tests/
-    └── fixtures/              # Frames de referência para testes offline dos detectores e estados
+    ├── core/                  # Testes unitários do motor, adaptadores e persistência de sessão
+    ├── games/firered/         # Testes de validação dos detectores do FireRed
+    └── fixtures/              # Frames de referência para testes offline sem console
 ```
 
 ---
 
-## Requisitos de Hardware e Ligação
+## Requisitos de Hardware e Conexões
 
 ### Lista de Materiais (Sem Necessidade de Solda)
 
-| Componente | Função |
+| Componente | Finalidade |
 | :--- | :--- |
-| **Nintendo Switch + Dock** | Console alvo onde o jogo é executado |
-| **Placa de Captura HDMI para USB** | Transmite o sinal de vídeo do console para o PC |
-| **Raspberry Pi Pico H (Pinos já soldados)** | Emula um controle com fio do Switch via USB HID |
-| **Conversor Serial USB para TTL CP2102** | Faz a ponte serial entre o PC e a UART da Pico |
-| **3x Cabos Jumper Fêmea-Fêmea** | Conecta os pinos seriais do CP2102 aos pinos GPIO da Pico |
+| **Nintendo Switch / Switch 2 + Dock** | Console alvo executando o jogo (mantenha o HDR desativado no Switch 2 para preservar as cores de referência) |
+| **Placa de Captura HDMI para USB** | Transmite o vídeo do console para o PC |
+| **Raspberry Pi Pico H (com pinos soldados)** | Emula um controle com fio do Switch via USB HID |
+| **Conversor Serial CP2102 USB-para-TTL** | Faz a ponte serial entre os comandos do PC e a UART da Pico |
+| **3x Jumpers Fêmea-Fêmea** | Conectam os pinos seriais do CP2102 aos pinos GPIO da Pico |
 | **Cabo Micro-USB de Dados** | Conecta a Raspberry Pi Pico à porta USB do Dock do Switch |
 
-### Pinagem UART (PC ↔ Pico)
+### Conexão UART (PC ↔ Pico)
 
 | Pino CP2102 | Pino Raspberry Pi Pico | Função |
 | :--- | :--- | :--- |
@@ -74,13 +80,11 @@ switch-shiny-bot/
 | `RXD` | **Pino 1 (`GP0` / UART0 TX)** | Pico confirma a execução dos comandos |
 | `GND` | **Pino 3 (`GND`)** | Referência comum de terra |
 
-> **Atenção:** **Não** conecte os pinos `5V` ou `3V3` entre o CP2102 e a Pico. A Raspberry Pi Pico já é alimentada diretamente pela porta USB do Dock do Nintendo Switch.
+> **Atenção:** **Não** conecte `5V` nem `3V3` entre o CP2102 e a Pico. A Raspberry Pi Pico é alimentada diretamente pela porta USB do Dock do Nintendo Switch.
 
 ---
 
-## Primeiros Passos (Marco Atual)
-
-Nesta etapa, você já pode validar a conexão da sua placa de captura e coletar *frames* de referência do Switch:
+## Primeiros Passos
 
 1. **Clone o repositório e crie o ambiente virtual:**
    ```powershell
@@ -95,12 +99,30 @@ Nesta etapa, você já pode validar a conexão da sua placa de captura e coletar
    pip install -r requirements.txt
    ```
 
-3. **Execute o script de diagnóstico de captura** *(feche o OBS Studio ou o app Câmera do Windows antes)*:
+3. **Execute o diagnóstico da placa de captura** *(feche o OBS Studio ou o app Câmera do Windows antes)*:
    ```powershell
    python scripts/test_capture.py
    ```
-   - Selecione o índice do dispositivo de vídeo correspondente ao Nintendo Switch.
-   - Pressione **`s`** para salvar *frames* limpos em `tests/fixtures/` ou **`q`** para sair.
+   - Selecione o índice do dispositivo de vídeo correspondente ao seu Nintendo Switch.
+   - Pressione **`s`** para salvar frames limpos de referência em `tests/fixtures/` ou **`q`** para sair.
+
+4. **Calibre as ROIs ou visualize a detecção ao vivo (Modo Sombra):**
+   ```powershell
+   python scripts/calibrate_roi.py
+   python scripts/live_shadow.py
+   ```
+
+5. **Execute o bot em modo Dry-Run e rode a suíte de testes:**
+   ```powershell
+   # Simula os comandos de controle sem exigir a Raspberry Pi Pico conectada
+   python -m src.main --dry-run
+
+   # Inicia um contador zerado para a sessão atual
+   python -m src.main --dry-run --reset-stats
+
+   # Executa os testes unitários e de fixtures
+   pytest
+   ```
 
 ---
 
@@ -109,6 +131,7 @@ Nesta etapa, você já pode validar a conexão da sua placa de captura e coletar
 ### Fase 1 — Núcleo & Hardware
 - [x] Arquitetura Ports & Adapters, motor de estados (`BotEngine`) e suíte de testes unitários (`pytest`).
 - [x] Calibrador interativo de ROIs (`calibrate_roi.py`) e Modo Sombra ao vivo (`live_shadow.py`).
+- [x] Armazenamento persistente de sessões e retomada automática entre dias diferentes (`JsonHuntRepository`, `--session-id`, `--reset-stats`).
 - [ ] Integração física com Raspberry Pi Pico (USB HID) + conversor serial CP2102 (`PicoSerialControllerAdapter`).
 
 ### Fase 2 — Rotinas Pokémon FireRed / LeafGreen
