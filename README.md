@@ -1,5 +1,7 @@
 # switch-shiny-bot
 
+🌐 **Language:** **English** | [Português (Brasil)](./README.pt-BR.md)
+
 An extensible, hardware-in-the-loop automated shiny hunting bot for **unmodified Nintendo Switch** consoles, powered by OpenCV computer vision, a finite state machine in Python, persistent session tracking, and USB HID controller emulation via Raspberry Pi Pico.
 
 > **Status:** Active Development — Core state machine engine, FireRed starter shiny detection, live Shadow Mode, and persistent session storage implemented; microcontroller USB HID firmware integration pending hardware arrival.

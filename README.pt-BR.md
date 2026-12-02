@@ -1,5 +1,7 @@
 # switch-shiny-bot
 
+🌐 **Idioma:** [English](./README.md) | **Português (Brasil)**
+
 Bot automatizado de *shiny hunting* extensível (*hardware-in-the-loop*) para consoles **Nintendo Switch originais (sem desbloqueio)**, movido por visão computacional com OpenCV, máquina de estados finitos em Python, persistência de sessões e emulação de controle USB HID via Raspberry Pi Pico.
 
 > **Status:** Em Desenvolvimento Ativo — Motor principal de máquina de estados, detecção de *shiny* para iniciais de *FireRed*, Modo Sombra ao vivo e armazenamento persistente de sessões implementados; integração do firmware USB HID do microcontrolador aguardando a chegada do hardware.
