@@ -18,7 +18,6 @@ class BotEngine:
         controller: ControllerPort,
         routine: HuntRoutine,
         poll_interval_seconds: float = 0.1,
-        loop_delay: float | None = None,
         repository: HuntRepositoryPort | None = None,
         session_id: str | None = None,
         reset_stats: bool = False,
@@ -26,9 +25,7 @@ class BotEngine:
         self._capture = capture
         self._controller = controller
         self._routine = routine
-        self._poll_interval_seconds = (
-            loop_delay if loop_delay is not None else poll_interval_seconds
-        )
+        self._poll_interval_seconds = poll_interval_seconds
         self.stats = HuntStats()
         self._repository = repository
         self._session_id = session_id
@@ -66,7 +63,7 @@ class BotEngine:
             self.stats.format_elapsed(),
         )
 
-    def _persist_session(self, status_override: str | None = None) -> None:
+    def _persist_session(self) -> None:
         if not self._repository or not self._session_id:
             return
 
@@ -77,7 +74,7 @@ class BotEngine:
             elapsed_seconds=round(self.stats.total_elapsed_seconds, 2),
             created_at=self.stats.created_at.isoformat(),
             updated_at=now_iso,
-            status=status_override or self.stats.status,
+            status=self.stats.status,
             metadata=dict(self.stats.metadata),
         )
         self._repository.save(session)
@@ -92,11 +89,12 @@ class BotEngine:
         with self._capture, self._controller:
             try:
                 while max_steps is None or steps < max_steps:
-                    if getattr(self._routine, "is_completed", False):
-                        final_status = RoutineStatus.STOPPED
+                    try:
+                        frame = self._capture.read_frame()
+                    except StopIteration:
+                        logger.info("Sequência de frames encerrada.")
                         break
 
-                    frame = self._capture.read_frame()
                     result = self._routine.step(frame, self._controller, self.stats)
                     steps += 1
 
@@ -108,19 +106,19 @@ class BotEngine:
                         last_saved_attempts = self.stats.attempts
                         last_saved_metadata = dict(self.stats.metadata)
 
-                    if result is not None:
-                        if result.message:
-                            logger.info(
-                                "[Tentativa %d | Estado: %s] %s",
-                                self.stats.attempts,
-                                result.state_name,
-                                result.message,
-                            )
+                    if result.message:
+                        logger.info(
+                            "[Tentativa %d | Estado: %s] %s",
+                            self.stats.attempts,
+                            result.state_name,
+                            result.message,
+                        )
 
-                        if result.status in (RoutineStatus.SHINY_FOUND, RoutineStatus.STOPPED):
-                            final_status = result.status
-                            self._persist_session(status_override=result.status.name)
-                            return result.status
+                    if result.status in (RoutineStatus.SHINY_FOUND, RoutineStatus.STOPPED):
+                        final_status = result.status
+                        if result.status == RoutineStatus.SHINY_FOUND:
+                            self.stats.status = "COMPLETED"
+                        return result.status
 
                     if self._poll_interval_seconds > 0:
                         time.sleep(self._poll_interval_seconds)
@@ -130,10 +128,6 @@ class BotEngine:
                 return RoutineStatus.STOPPED
             finally:
                 self._controller.release_all()
-                self._persist_session(
-                    status_override="COMPLETED"
-                    if final_status == RoutineStatus.SHINY_FOUND
-                    else None
-                )
+                self._persist_session()
 
         return final_status

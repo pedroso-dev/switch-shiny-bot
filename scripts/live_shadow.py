@@ -6,6 +6,7 @@ import sys
 import cv2
 import numpy as np
 import yaml
+import argparse
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -67,13 +68,25 @@ def play_shiny_beep() -> None:
 
 
 def main() -> None:
-    profile_path = Path("profiles/firered/starters/charmander.yaml")
-    hardware_path = Path("profiles/hardware.example.yaml")
+    parser = argparse.ArgumentParser(description="Switch Shiny Bot - Modo Sombra")
+    parser.add_argument(
+        "--profile",
+        type=Path,
+        default=Path("profiles/firered/starters/charmander.yaml"),
+        help="Caminho para o perfil YAML da caça.",
+    )
+    parser.add_argument(
+        "--hardware",
+        type=Path,
+        default=Path("profiles/hardware.example.yaml"),
+        help="Caminho para a configuração de hardware.",
+    )
+    args = parser.parse_args()
 
-    with hardware_path.open("r", encoding="utf-8") as file:
+    with args.hardware.open("r", encoding="utf-8") as file:
         hardware_cfg = yaml.safe_load(file)
 
-    profile = FireRedStarterProfile.from_yaml(profile_path)
+    profile = FireRedStarterProfile.from_yaml(args.profile)
     detector = FireRedStarterDetector(profile)
     stats = HuntStats()
 

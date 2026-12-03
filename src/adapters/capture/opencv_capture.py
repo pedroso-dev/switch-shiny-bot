@@ -31,6 +31,7 @@ class OpenCVCaptureAdapter(VideoCapturePort):
         capture.set(cv2.CAP_PROP_FPS, self._fps)
 
         if not capture.isOpened():
+            capture.release()
             raise RuntimeError(f"Unable to open video capture device at index {self._device_index}.")
 
         self._capture = capture

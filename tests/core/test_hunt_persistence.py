@@ -6,6 +6,7 @@ from src.adapters.persistence.json_hunt_repository import JsonHuntRepository
 from src.core.engine import BotEngine
 from src.core.models import HuntSession, HuntStats
 from src.core.ports import ControllerPort, VideoCapturePort
+from src.core.routine import HuntRoutine, RoutineStatus, StepResult
 
 
 class _DummyCapture(VideoCapturePort):
@@ -19,18 +20,18 @@ class _DummyCapture(VideoCapturePort):
         pass
 
 
-class _CountingRoutine:
+class _CountingRoutine(HuntRoutine):
     def __init__(self, target_increments: int) -> None:
         self._remaining = target_increments
 
-    @property
-    def is_completed(self) -> bool:
-        return self._remaining <= 0
-
-    def step(self, frame: np.ndarray, controller: ControllerPort, stats: HuntStats) -> None:
+    def step(self, frame: np.ndarray, controller: ControllerPort, stats: HuntStats) -> StepResult:
         if self._remaining > 0:
             stats.attempts += 1
             self._remaining -= 1
+            if self._remaining == 0:
+                return StepResult(status=RoutineStatus.STOPPED, state_name="DONE")
+            return StepResult(status=RoutineStatus.RUNNING, state_name="COUNTING")
+        return StepResult(status=RoutineStatus.STOPPED, state_name="DONE")
 
 
 def test_json_repository_saves_and_loads_session(tmp_path: Path) -> None:
@@ -57,24 +58,22 @@ def test_json_repository_saves_and_loads_session(tmp_path: Path) -> None:
 def test_bot_engine_resumes_attempts_across_sessions(tmp_path: Path) -> None:
     repo = JsonHuntRepository(base_dir=tmp_path)
 
-    # Dia 1: executa 3 tentativas e encerra
     day1_engine = BotEngine(
         capture=_DummyCapture(),
         controller=MockControllerAdapter(),
         routine=_CountingRoutine(target_increments=3),
-        loop_delay=0.0,
+        poll_interval_seconds=0.0,
         repository=repo,
         session_id="charmander_hunt",
     )
     day1_engine.run()
     assert day1_engine.stats.attempts == 3
 
-    # Dia 2: retoma a mesma sessão e executa mais 2 tentativas
     day2_engine = BotEngine(
         capture=_DummyCapture(),
         controller=MockControllerAdapter(),
         routine=_CountingRoutine(target_increments=2),
-        loop_delay=0.0,
+        poll_interval_seconds=0.0,
         repository=repo,
         session_id="charmander_hunt",
     )
@@ -89,7 +88,7 @@ def test_bot_engine_reset_stats_starts_from_zero(tmp_path: Path) -> None:
         capture=_DummyCapture(),
         controller=MockControllerAdapter(),
         routine=_CountingRoutine(target_increments=4),
-        loop_delay=0.0,
+        poll_interval_seconds=0.0,
         repository=repo,
         session_id="charmander_hunt",
     )
@@ -99,7 +98,7 @@ def test_bot_engine_reset_stats_starts_from_zero(tmp_path: Path) -> None:
         capture=_DummyCapture(),
         controller=MockControllerAdapter(),
         routine=_CountingRoutine(target_increments=1),
-        loop_delay=0.0,
+        poll_interval_seconds=0.0,
         repository=repo,
         session_id="charmander_hunt",
         reset_stats=True,

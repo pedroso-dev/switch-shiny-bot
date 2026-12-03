@@ -2,6 +2,7 @@ import argparse
 import logging
 from pathlib import Path
 import yaml
+
 from src.adapters.capture.opencv_capture import ImageFixtureCaptureAdapter, OpenCVCaptureAdapter
 from src.adapters.controller.mock_controller import MockControllerAdapter
 from src.adapters.persistence.json_hunt_repository import JsonHuntRepository
@@ -10,7 +11,6 @@ from src.core.ports import ControllerPort, VideoCapturePort
 from src.games.firered.detectors import FireRedStarterDetector
 from src.games.firered.profile import FireRedStarterProfile
 from src.games.firered.starter_routine import FireRedStarterRoutine
-
 
 
 def configure_logging() -> None:
@@ -45,22 +45,7 @@ def build_controller(hardware_cfg: dict, dry_run: bool) -> ControllerPort:
     )
 
 
-def main() -> None:
-    configure_logging()
-    
-    default_session_id = f"firered_starter_{profile_path.stem}"
-    session_id = args.session_id or default_session_id
-    repository = JsonHuntRepository(base_dir=Path("data/sessions"))
-    
-    engine = BotEngine(
-        capture=capture,
-        controller=controller,
-        routine=routine,
-        repository=repository,
-        session_id=session_id,
-        reset_stats=args.reset_stats,
-    )
-
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Switch Shiny Bot")
     parser.add_argument(
         "--profile",
@@ -90,13 +75,18 @@ def main() -> None:
         type=str,
         default=None,
         help="Identificador da sessão para salvar/retomar progresso (padrão: gerado pelo perfil).",
-)
+    )
     parser.add_argument(
         "--reset-stats",
         action="store_true",
         help="Zera o contador salvo da sessão antes de iniciar.",
-)
-    args = parser.parse_args()
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    configure_logging()
+    args = parse_args()
 
     with args.hardware.open("r", encoding="utf-8") as file:
         hardware_cfg = yaml.safe_load(file)
@@ -108,14 +98,24 @@ def main() -> None:
     capture = build_capture(hardware_cfg, args.fixture_dir)
     controller = build_controller(hardware_cfg, dry_run=args.dry_run)
 
-    engine = BotEngine(capture=capture, controller=controller, routine=routine)
+    session_id = args.session_id or f"{profile.game}_{profile.hunt_type}_{profile.target}"
+    repository = JsonHuntRepository(base_dir=Path("data/sessions"))
+
+    engine = BotEngine(
+        capture=capture,
+        controller=controller,
+        routine=routine,
+        repository=repository,
+        session_id=session_id,
+        reset_stats=args.reset_stats,
+    )
     final_status = engine.run()
 
     logging.info(
-        "Execução finalizada (%s) | Total de tentativas: %d | Tempo: %.1fs",
+        "Execução finalizada (%s) | Total de tentativas: %d | Tempo acumulado: %s",
         final_status.value,
         engine.stats.attempts,
-        engine.stats.elapsed_seconds,
+        engine.stats.format_elapsed(),
     )
 
 
