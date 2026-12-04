@@ -4,7 +4,7 @@
 
 Bot automatizado de *shiny hunting* extensível (*hardware-in-the-loop*) para consoles **Nintendo Switch originais (sem desbloqueio)**, movido por visão computacional com OpenCV, máquina de estados finitos em Python, persistência de sessões e emulação de controle USB HID via Raspberry Pi Pico.
 
-> **Status:** Em Desenvolvimento Ativo — Motor principal de máquina de estados, detecção de *shiny* para iniciais de *FireRed*, Modo Sombra ao vivo e armazenamento persistente de sessões implementados; integração do firmware USB HID do microcontrolador aguardando a chegada do hardware.
+> **Status:** Em Desenvolvimento Ativo — Motor principal de máquina de estados, detecção de *shiny* para iniciais de *FireRed*, Modo Sombra ao vivo, armazenamento persistente de sessões e integração física USB HID + UART com Raspberry Pi Pico (`PicoSerialControllerAdapter`) implementados e validados.
 
 ---
 
@@ -38,6 +38,8 @@ flowchart LR
 switch-shiny-bot/
 ├── data/
 │   └── sessions/              # Arquivos JSON locais (ignorados no Git) com o progresso acumulado
+├── firmware/
+│   └── pico/                  # Firmware CircuitPython de controle USB HID (boot.py e code.py)
 ├── profiles/                  # Configurações declarativas YAML (hardware, ROIs, tempos, regras)
 │   ├── hardware.example.yaml
 │   └── firered/
@@ -79,10 +81,31 @@ switch-shiny-bot/
 | Pino CP2102 | Pino Raspberry Pi Pico | Função |
 | :--- | :--- | :--- |
 | `TXD` | **Pino 2 (`GP1` / UART0 RX)** | PC envia comandos de botões para a Pico |
-| `RXD` | **Pino 1 (`GP0` / UART0 TX)** | Pico confirma a execução dos comandos |
+| `RXD` | **Pino 1 (`GP0` / UART0 TX)** | Pico confirma a execução dos comandos (`PONG` / `OK`) |
 | `GND` | **Pino 3 (`GND`)** | Referência comum de terra |
 
 > **Atenção:** **Não** conecte `5V` nem `3V3` entre o CP2102 e a Pico. A Raspberry Pi Pico é alimentada diretamente pela porta USB do Dock do Nintendo Switch.
+
+### Configuração do Firmware na Raspberry Pi Pico (CircuitPython)
+
+1. **Desconecte o CP2102 da porta USB do PC** antes de gravar o firmware na Pico (evita que a tensão residual de 3.3V no pino `GP1` interfira na detecção do botão `BOOTSEL`).
+2. Baixe o firmware estável mais recente do **CircuitPython** (`.uf2`) para a Raspberry Pi Pico em [circuitpython.org/board/raspberry_pi_pico](https://circuitpython.org/board/raspberry_pi_pico/).
+3. Com a Pico desconectada, pressione e segure o botão branco **`BOOTSEL`**, conecte o cabo **Micro-USB** ao PC e solte o botão após 2 segundos.
+4. Arraste o arquivo `.uf2` para dentro da unidade **`RPI-RP2`**. A placa reiniciará automaticamente como **`CIRCUITPY`**.
+5. Copie os arquivos `firmware/pico/boot.py` e `firmware/pico/code.py` para a raiz da unidade **`CIRCUITPY`**.
+6. Desconecte o cabo Micro-USB da Pico para que o `boot.py` registre o descritor USB HID de controle com fio do Switch (`VID=0x0F0D`, `PID=0x0092`) na próxima energização.
+7. Conecte o cabo Micro-USB da Pico em uma porta USB do **Dock do Nintendo Switch** e conecte o **CP2102** em uma porta USB do PC.
+
+#### Validação Rápida da Comunicação Serial
+
+Identifique a porta `COM` atribuída ao CP2102 (*Silicon Labs CP210x USB to UART Bridge*) e valide o *handshake*:
+
+```powershell
+python -c "import serial.tools.list_ports; print([(p.device, p.description) for p in serial.tools.list_ports.comports()])"
+python -c "import serial, time; s = serial.Serial('COM5', 115200, timeout=1); time.sleep(0.2); s.write(b'\n'); time.sleep(0.05); s.reset_input_buffer(); s.write(b'PING\n'); print('Handshake:', s.readline()); s.close()"
+```
+
+Saída esperada: `Handshake: b'PONG\n'`.
 
 ---
 
@@ -108,22 +131,40 @@ switch-shiny-bot/
    - Selecione o índice do dispositivo de vídeo correspondente ao seu Nintendo Switch.
    - Pressione **`s`** para salvar frames limpos de referência em `tests/fixtures/` ou **`q`** para sair.
 
-4. **Calibre as ROIs ou visualize a detecção ao vivo (Modo Sombra):**
+4. **Configure o perfil de hardware** em `profiles/hardware.example.yaml`:
+   ```yaml
+   capture:
+     device_index: 1
+     width: 1280
+     height: 720
+     fps: 60
+     use_dshow: true
+
+   controller:
+     driver: "pico_serial" # opções: "mock" | "pico_serial"
+     serial_port: "COM5"
+     baud_rate: 115200
+   ```
+
+5. **Calibre as ROIs ou visualize a detecção ao vivo (Modo Sombra):**
    ```powershell
    python scripts/calibrate_roi.py
    python scripts/live_shadow.py
    ```
 
-5. **Execute o bot em modo Dry-Run e rode a suíte de testes:**
+6. **Execute o bot e a suíte de testes:**
    ```powershell
-   # Simula os comandos de controle sem exigir a Raspberry Pi Pico conectada
-   python -m src.main --dry-run
-
-   # Inicia um contador zerado para a sessão atual
-   python -m src.main --dry-run --reset-stats
-
    # Executa os testes unitários e de fixtures
    pytest
+
+   # Simula os comandos de controle sem enviar entradas ao Switch
+   python -m src.main --dry-run
+
+   # Executa a caçada ao vivo no Nintendo Switch via Raspberry Pi Pico
+   python -m src.main
+
+   # Inicia um contador zerado para a sessão atual
+   python -m src.main --reset-stats
    ```
 
 ---
@@ -134,7 +175,7 @@ switch-shiny-bot/
 - [x] Arquitetura Ports & Adapters, motor de estados (`BotEngine`) e suíte de testes unitários (`pytest`).
 - [x] Calibrador interativo de ROIs (`calibrate_roi.py`) e Modo Sombra ao vivo (`live_shadow.py`).
 - [x] Armazenamento persistente de sessões e retomada automática entre dias diferentes (`JsonHuntRepository`, `--session-id`, `--reset-stats`).
-- [ ] Integração física com Raspberry Pi Pico (USB HID) + conversor serial CP2102 (`PicoSerialControllerAdapter`).
+- [x] Integração física com Raspberry Pi Pico (USB HID) + conversor serial CP2102 (`PicoSerialControllerAdapter`).
 
 ### Fase 2 — Rotinas Pokémon FireRed / LeafGreen
 - [x] **Shiny Hunt de Iniciais (Soft-Reset):** Detecção dupla (estrela dourada + moldura ciano) e reinício automático com perfil calibrado para Charmander.
