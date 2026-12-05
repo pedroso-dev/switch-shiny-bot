@@ -33,6 +33,9 @@ class FireRedStarterRoutine(HuntRoutine):
         self._evidence_dir = evidence_dir
         self._real_time_delays = real_time_delays
         self.state = StarterState.VERIFY_LAB
+        self._summary_attempts = 0
+        self._waiting_summary_until = 0.0
+        self._lab_settle_until = 0.0
 
     def step(self, frame: np.ndarray, controller: ControllerPort, stats: HuntStats) -> StepResult:
         if self.state == StarterState.VERIFY_LAB:
@@ -51,26 +54,50 @@ class FireRedStarterRoutine(HuntRoutine):
 
         if self.state == StarterState.PICK_STARTER:
             self._select_starter_sequence(controller)
+            self._summary_attempts = 0
+            self._waiting_summary_until = 0.0
             self.state = StarterState.OPEN_SUMMARY
             return StepResult(
                 status=RoutineStatus.RUNNING,
                 state_name=self.state.value,
-                message="Inicial recebido. Abrindo menu para chegar ao Summary.",
+                message="Inicial escolhido e diálogo do rival concluído. Abrindo menu Pokémon...",
             )
 
         if self.state == StarterState.OPEN_SUMMARY:
             if self._detector.is_summary_screen(frame):
+                self._summary_attempts = 0
+                self._waiting_summary_until = 0.0
                 self.state = StarterState.CHECK_SHINY
                 return StepResult(
                     status=RoutineStatus.RUNNING,
                     state_name=self.state.value,
                     message="Tela de Summary detectada.",
                 )
+
+            if self._real_time_delays and time.monotonic() < self._waiting_summary_until:
+                return StepResult(
+                    status=RoutineStatus.RUNNING,
+                    state_name=self.state.value,
+                    message="",
+                )
+
+            self._summary_attempts += 1
+            if self._summary_attempts > 3:
+                self._summary_attempts = 0
+                self._waiting_summary_until = 0.0
+                self.state = StarterState.SOFT_RESET
+                return StepResult(
+                    status=RoutineStatus.RUNNING,
+                    state_name=self.state.value,
+                    message="Summary não abriu após 3 tentativas. Reiniciando ciclo via soft-reset...",
+                )
+
             self._open_summary_sequence(controller)
+            self._waiting_summary_until = time.monotonic() + 2.0 if self._real_time_delays else 0.0
             return StepResult(
                 status=RoutineStatus.RUNNING,
                 state_name=self.state.value,
-                message="Navegando até a tela de Summary...",
+                message=f"Abrindo Summary do Pokémon (tentativa {self._summary_attempts}/3)...",
             )
 
         if self.state == StarterState.CHECK_SHINY:
@@ -111,6 +138,7 @@ class FireRedStarterRoutine(HuntRoutine):
 
         if self.state == StarterState.SOFT_RESET:
             self._perform_soft_reset(controller)
+            self._lab_settle_until = 0.0
             self.state = StarterState.RETURN_TO_LAB
             return StepResult(
                 status=RoutineStatus.RUNNING,
@@ -120,36 +148,65 @@ class FireRedStarterRoutine(HuntRoutine):
 
         if self.state == StarterState.RETURN_TO_LAB:
             if self._detector.is_lab_screen(frame):
-                self.state = StarterState.PICK_STARTER
+                if not self._real_time_delays:
+                    self.state = StarterState.PICK_STARTER
+                    return StepResult(
+                        status=RoutineStatus.RUNNING,
+                        state_name=self.state.value,
+                        message="De volta à mesa do professor. Reiniciando ciclo.",
+                    )
+
+                now = time.monotonic()
+                if self._lab_settle_until == 0.0:
+                    self._lab_settle_until = now + 1.2
+                    return StepResult(
+                        status=RoutineStatus.RUNNING,
+                        state_name=self.state.value,
+                        message="Mesa do professor detectada. Aguardando fim do fade-in...",
+                    )
+
+                if now >= self._lab_settle_until:
+                    self._lab_settle_until = 0.0
+                    self.state = StarterState.PICK_STARTER
+                    return StepResult(
+                        status=RoutineStatus.RUNNING,
+                        state_name=self.state.value,
+                        message="Pronto na frente da Pokébola. Iniciando próximo ciclo.",
+                    )
+
                 return StepResult(
                     status=RoutineStatus.RUNNING,
                     state_name=self.state.value,
-                    message="De volta ao laboratório. Iniciando próximo ciclo.",
+                    message="",
                 )
-            controller.press(Button.A, duration_ms=80, wait_after_ms=350)
+
+            self._lab_settle_until = 0.0
+            controller.press(Button.A, duration_ms=80, wait_after_ms=450)
             return StepResult(
                 status=RoutineStatus.RUNNING,
                 state_name=self.state.value,
-                message="Avançando tela inicial até carregar o save...",
+                message="Avançando menus iniciais até carregar o save...",
             )
 
         return StepResult(status=RoutineStatus.SHINY_FOUND, state_name=self.state.value)
 
     def _select_starter_sequence(self, controller: ControllerPort) -> None:
-        # Interage com a Pokébola, confirma escolha e recusa apelido
+        # 1. Press A until confirming the starter choice and clearing the fanfare
         controller.press(Button.A, duration_ms=80, wait_after_ms=900)
         controller.press(Button.A, duration_ms=80, wait_after_ms=900)
-        controller.press(Button.A, duration_ms=80, wait_after_ms=1200)
-        # Recusa apelido (B) e avança diálogo do Prof. Carvalho e do rival
-        for _ in range(10):
-            controller.press(Button.B, duration_ms=80, wait_after_ms=650)
+        controller.press(Button.A, duration_ms=80, wait_after_ms=1000)
+        controller.press(Button.A, duration_ms=80, wait_after_ms=2800)
+
+        # 2. Press B to decline the nickname and dismiss all dialogue of the rival picking their starter
+        for _ in range(16):
+            controller.press(Button.B, duration_ms=80, wait_after_ms=600)
 
     def _open_summary_sequence(self, controller: ControllerPort) -> None:
-        controller.press(Button.PLUS, duration_ms=80, wait_after_ms=450)
-        controller.press(Button.DOWN, duration_ms=80, wait_after_ms=250)
-        controller.press(Button.A, duration_ms=80, wait_after_ms=700)
-        controller.press(Button.A, duration_ms=80, wait_after_ms=350)
-        controller.press(Button.A, duration_ms=80, wait_after_ms=900)
+        # Open Start menu -> POKéMON (1st option) -> 1st party slot -> SUMMARY
+        controller.press(Button.PLUS, duration_ms=80, wait_after_ms=600)
+        controller.press(Button.A, duration_ms=80, wait_after_ms=1000)
+        controller.press(Button.A, duration_ms=80, wait_after_ms=600)
+        controller.press(Button.A, duration_ms=80, wait_after_ms=1200)
 
     def _perform_soft_reset(self, controller: ControllerPort) -> None:
         controller.hold(Button.A)
@@ -160,7 +217,7 @@ class FireRedStarterRoutine(HuntRoutine):
             time.sleep(0.2)
         controller.release_all()
         if self._real_time_delays:
-            time.sleep(1.5)
+            time.sleep(2.0)
 
     def _save_shiny_evidence(self, frame: np.ndarray, attempt: int) -> Path:
         self._evidence_dir.mkdir(parents=True, exist_ok=True)

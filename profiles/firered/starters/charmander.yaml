@@ -30,6 +30,6 @@ reference_colors_bgr:
   summary_header: [161, 221, 226]
 
 thresholds:
-  shiny_star_min_gold_ratio: 0.04
-  shiny_border_min_cyan_ratio: 0.05
+  shiny_star_min_gold_ratio: 0.022
+  shiny_border_min_cyan_ratio: 0.018
   screen_match_max_bgr_diff: 8.0

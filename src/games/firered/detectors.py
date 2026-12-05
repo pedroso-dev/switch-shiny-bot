@@ -26,30 +26,35 @@ class FireRedStarterDetector:
         )
 
     def is_summary_screen(self, frame: np.ndarray) -> bool:
-        header_matches = self._matches_reference_bgr(
-            frame=frame,
-            roi=self._profile.rois.summary_header,
-            reference_bgr=self._profile.reference_summary_header_bgr,
-        )
-        if not header_matches:
+        header_diff, white_ratio = self.measure_summary_screen(frame)
+        if header_diff > self._profile.thresholds.screen_match_max_bgr_diff:
             return False
+        return white_ratio >= 0.35
+
+    def measure_summary_screen(self, frame: np.ndarray) -> tuple[float, float]:
+        crop = self._profile.rois.summary_header.crop(frame)
+        mean_bgr = crop.mean(axis=(0, 1))
+        header_diff = float(
+            np.linalg.norm(mean_bgr - np.array(self._profile.reference_summary_header_bgr, dtype=np.float64))
+        )
 
         portrait_crop = self._profile.rois.portrait_border.crop(frame)
         white_mask = cv2.inRange(portrait_crop, np.array([245, 245, 245]), np.array([255, 255, 255]))
         white_ratio = float(np.count_nonzero(white_mask)) / float(white_mask.size)
-        return white_ratio >= 0.35
+        return round(header_diff, 2), round(white_ratio, 4)
 
     def evaluate_summary(self, frame: np.ndarray) -> ShinyEvaluation:
         gold_star_ratio = self._compute_gold_star_ratio(frame)
         cyan_border_ratio = self._compute_cyan_border_ratio(frame)
 
-        is_shiny = (
+        dual_match = (
             gold_star_ratio >= self._profile.thresholds.shiny_star_min_gold_ratio
             and cyan_border_ratio >= self._profile.thresholds.shiny_border_min_cyan_ratio
         )
+        strong_star_match = gold_star_ratio >= 0.032
 
         return ShinyEvaluation(
-            is_shiny=is_shiny,
+            is_shiny=dual_match or strong_star_match,
             gold_star_ratio=round(gold_star_ratio, 4),
             cyan_border_ratio=round(cyan_border_ratio, 4),
         )
