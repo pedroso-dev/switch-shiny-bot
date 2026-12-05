@@ -6,6 +6,6 @@ capture:
   use_dshow: true
 
 controller:
-  driver: "mock" # options: "mock" | "pico_serial"
-  serial_port: "COM3"
+  driver: "pico_serial" # options: "mock" | "pico_serial"
+  serial_port: "COM5"
   baud_rate: 115200
