@@ -4,7 +4,7 @@
 
 An extensible, hardware-in-the-loop automated shiny hunting bot for **unmodified Nintendo Switch** consoles, powered by OpenCV computer vision, a finite state machine in Python, persistent session tracking, and USB HID controller emulation via Raspberry Pi Pico.
 
-> **Status:** Active Development — Core state machine engine, FireRed starter shiny detection, live Shadow Mode, persistent session storage, and Raspberry Pi Pico USB HID + UART serial controller integration (`PicoSerialControllerAdapter`) implemented and validated.
+> **Status:** Active Development — Core state machine engine, FireRed starter shiny detection, live HUD monitor (`LiveHudMonitor`), live Shadow Mode, persistent session storage, and Raspberry Pi Pico USB HID + UART serial controller integration (`PicoSerialControllerAdapter`) implemented and validated.
 
 ---
 
@@ -46,15 +46,16 @@ switch-shiny-bot/
 │       └── starters/
 │           └── charmander.yaml
 ├── src/
-│   ├── main.py                # CLI entry point (--dry-run, --session-id, --reset-stats)
+│   ├── main.py                # CLI entry point (--dry-run, --headless, --session-id, --reset-stats)
 │   ├── core/                  # Game-agnostic state machine (BotEngine), models, and port interfaces
-│   ├── adapters/              # OpenCV capture, Pico/Mock controllers, and JSON session repository
+│   ├── adapters/              # OpenCV capture, Pico/Mock controllers, live HUD UI, and JSON repository
 │   └── games/
 │       └── firered/           # FireRed-specific routines, profiles, and shiny detectors
 ├── scripts/
 │   ├── test_capture.py        # Capture device discovery, FPS diagnostics, and fixture grabber
 │   ├── calibrate_roi.py       # Interactive normalized ROI selector and BGR/HSV color sampler
-│   └── live_shadow.py         # Non-intrusive real-time ROI & detector overlay on live capture
+│   ├── live_shadow.py         # Non-intrusive real-time ROI & detector overlay on live capture
+│   └── remote_control.py      # Interactive keyboard remote control & live video monitor
 └── tests/
     ├── core/                  # Engine, adapter, and session persistence unit tests
     ├── games/firered/         # Detector validation tests
@@ -98,14 +99,14 @@ switch-shiny-bot/
 
 #### Quick Serial Handshake Test
 
-Find the `COM` port assigned to the CP2102 (*Silicon Labs CP210x USB to UART Bridge*) and verify communication:
+Find the `COM` port assigned to the CP2102 (*Silicon Labs CP210x USB to UART Bridge*) and verify both UART communication and Switch USB enumeration:
 
 ```powershell
 python -c "import serial.tools.list_ports; print([(p.device, p.description) for p in serial.tools.list_ports.comports()])"
-python -c "import serial, time; s = serial.Serial('COM5', 115200, timeout=1); time.sleep(0.2); s.write(b'\n'); time.sleep(0.05); s.reset_input_buffer(); s.write(b'PING\n'); print('Handshake:', s.readline()); s.close()"
+python -c "import serial, time; s = serial.Serial('COM5', 115200, timeout=1); time.sleep(0.2); s.write(b'\n'); time.sleep(0.05); s.reset_input_buffer(); s.write(b'PING\n'); print('Handshake:', s.readline()); s.write(b'STATUS\n'); print('USB Status:', s.readline()); s.close()"
 ```
 
-Expected output: `Handshake: b'PONG\n'`.
+Expected output: `Handshake: b'PONG\n'` and `USB Status: b'USB=1\n'` (when connected to the Switch Dock).
 
 ---
 
@@ -146,9 +147,15 @@ Expected output: `Handshake: b'PONG\n'`.
      baud_rate: 115200
    ```
 
-5. **Calibrate ROIs or preview live detection (Shadow Mode):**
+5. **Pair the controller, calibrate ROIs, or preview live detection:**
    ```powershell
+   # Pair Pico as Player 1 (F1 = L+R) and position your character via keyboard
+   python -m scripts.remote_control
+
+   # Select normalized ROIs and sample BGR/HSV colors
    python scripts/calibrate_roi.py
+
+   # Preview non-intrusive ROI overlays while playing manually
    python scripts/live_shadow.py
    ```
 
@@ -160,8 +167,11 @@ Expected output: `Handshake: b'PONG\n'`.
    # Simulate button presses without sending inputs to the Switch
    python -m src.main --dry-run
 
-   # Run live shiny hunting on the Nintendo Switch via Raspberry Pi Pico
+   # Run live shiny hunting with real-time HUD overlay (press Q or ESC to stop)
    python -m src.main
+
+   # Run in terminal-only mode without opening the video HUD window
+   python -m src.main --headless
 
    # Start a fresh counter for the current session
    python -m src.main --reset-stats
@@ -173,7 +183,7 @@ Expected output: `Handshake: b'PONG\n'`.
 
 ### Phase 1 — Core & Hardware
 - [x] Ports & Adapters architecture, state machine engine (`BotEngine`), and unit test suite (`pytest`).
-- [x] Interactive ROI calibrator (`calibrate_roi.py`) and live Shadow Mode (`live_shadow.py`).
+- [x] Interactive ROI calibrator (`calibrate_roi.py`), keyboard remote monitor (`remote_control.py`), and live Shadow Mode (`live_shadow.py`).
 - [x] Persistent hunt session storage and automatic cross-day resume (`JsonHuntRepository`, `--session-id`, `--reset-stats`).
 - [x] Physical integration with Raspberry Pi Pico (USB HID) + CP2102 USB-to-TTL serial adapter (`PicoSerialControllerAdapter`).
 
@@ -185,7 +195,7 @@ Expected output: `Handshake: b'PONG\n'`.
 
 ### Phase 3 — UI & Display Modes
 - [ ] **Selection Launcher:** Startup screen to choose the game, routine, task parameters, hardware driver (`Dry-Run` vs `Pico COMx`), and display mode.
-- [ ] **Compact Mode (Native HUD):** Minimizable window displaying only the Switch video feed with live status HUD and ROI overlays.
+- [x] **Compact Mode (Native HUD):** Resizable window displaying the Switch video feed with live status HUD (state, attempts, elapsed time, button inputs) and ROI overlays (`LiveHudMonitor`).
 - [ ] **Stylized Dashboard Mode:** Full visual interface featuring target sprites, live telemetry counters, attempt/Nature logs, and Pause/Stop controls.
 
 ### Phase 4 — Streaming & Recording (OBS Studio)

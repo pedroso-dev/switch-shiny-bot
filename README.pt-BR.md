@@ -4,7 +4,7 @@
 
 Bot automatizado de *shiny hunting* extensível (*hardware-in-the-loop*) para consoles **Nintendo Switch originais (sem desbloqueio)**, movido por visão computacional com OpenCV, máquina de estados finitos em Python, persistência de sessões e emulação de controle USB HID via Raspberry Pi Pico.
 
-> **Status:** Em Desenvolvimento Ativo — Motor principal de máquina de estados, detecção de *shiny* para iniciais de *FireRed*, Modo Sombra ao vivo, armazenamento persistente de sessões e integração física USB HID + UART com Raspberry Pi Pico (`PicoSerialControllerAdapter`) implementados e validados.
+> **Status:** Em Desenvolvimento Ativo — Motor principal de máquina de estados, detecção de *shiny* para iniciais de *FireRed*, monitor HUD ao vivo (`LiveHudMonitor`), Modo Sombra ao vivo, armazenamento persistente de sessões e integração física USB HID + UART com Raspberry Pi Pico (`PicoSerialControllerAdapter`) implementados e validados.
 
 ---
 
@@ -46,15 +46,16 @@ switch-shiny-bot/
 │       └── starters/
 │           └── charmander.yaml
 ├── src/
-│   ├── main.py                # Ponto de entrada CLI (--dry-run, --session-id, --reset-stats)
+│   ├── main.py                # Ponto de entrada CLI (--dry-run, --headless, --session-id, --reset-stats)
 │   ├── core/                  # Máquina de estados (BotEngine), modelos de domínio e portas
-│   ├── adapters/              # Captura OpenCV, controles Pico/Mock e repositório JSON
+│   ├── adapters/              # Captura OpenCV, controles Pico/Mock, HUD ao vivo e repositório JSON
 │   └── games/
 │       └── firered/           # Rotinas, perfis e detectores específicos do FireRed
 ├── scripts/
 │   ├── test_capture.py        # Diagnóstico da placa de captura, FPS e coleta de fixtures
 │   ├── calibrate_roi.py       # Seletor interativo de ROIs normalizadas e amostragem BGR/HSV
-│   └── live_shadow.py         # Sobreposição não intrusiva das ROIs e detectores ao vivo
+│   ├── live_shadow.py         # Sobreposição não intrusiva das ROIs e detectores ao vivo
+│   └── remote_control.py      # Controle remoto via teclado e monitor de vídeo ao vivo
 └── tests/
     ├── core/                  # Testes unitários do motor, adaptadores e persistência de sessão
     ├── games/firered/         # Testes de validação dos detectores do FireRed
@@ -98,14 +99,14 @@ switch-shiny-bot/
 
 #### Validação Rápida da Comunicação Serial
 
-Identifique a porta `COM` atribuída ao CP2102 (*Silicon Labs CP210x USB to UART Bridge*) e valide o *handshake*:
+Identifique a porta `COM` atribuída ao CP2102 (*Silicon Labs CP210x USB to UART Bridge*) e valide o *handshake* serial e o reconhecimento USB no Switch:
 
 ```powershell
 python -c "import serial.tools.list_ports; print([(p.device, p.description) for p in serial.tools.list_ports.comports()])"
-python -c "import serial, time; s = serial.Serial('COM5', 115200, timeout=1); time.sleep(0.2); s.write(b'\n'); time.sleep(0.05); s.reset_input_buffer(); s.write(b'PING\n'); print('Handshake:', s.readline()); s.close()"
+python -c "import serial, time; s = serial.Serial('COM5', 115200, timeout=1); time.sleep(0.2); s.write(b'\n'); time.sleep(0.05); s.reset_input_buffer(); s.write(b'PING\n'); print('Handshake:', s.readline()); s.write(b'STATUS\n'); print('USB Status:', s.readline()); s.close()"
 ```
 
-Saída esperada: `Handshake: b'PONG\n'`.
+Saída esperada: `Handshake: b'PONG\n'` e `USB Status: b'USB=1\n'` (quando conectada ao Dock do Switch).
 
 ---
 
@@ -131,7 +132,7 @@ Saída esperada: `Handshake: b'PONG\n'`.
    - Selecione o índice do dispositivo de vídeo correspondente ao seu Nintendo Switch.
    - Pressione **`s`** para salvar frames limpos de referência em `tests/fixtures/` ou **`q`** para sair.
 
-4. **Configure o perfil de hardware** em `profiles/hardware.example.yaml`:
+4. **Configure o perfil de hardware** in `profiles/hardware.example.yaml`:
    ```yaml
    capture:
      device_index: 1
@@ -146,9 +147,15 @@ Saída esperada: `Handshake: b'PONG\n'`.
      baud_rate: 115200
    ```
 
-5. **Calibre as ROIs ou visualize a detecção ao vivo (Modo Sombra):**
+5. **Pareie o controle, calibre as ROIs ou visualize a detecção ao vivo:**
    ```powershell
+   # Pareia a Pico como Jogador 1 (F1 = L+R) e posiciona o personagem pelo teclado
+   python -m scripts.remote_control
+
+   # Seleciona ROIs normalizadas e amostra cores BGR/HSV
    python scripts/calibrate_roi.py
+
+   # Visualiza as ROIs ao vivo enquanto joga manualmente
    python scripts/live_shadow.py
    ```
 
@@ -160,8 +167,11 @@ Saída esperada: `Handshake: b'PONG\n'`.
    # Simula os comandos de controle sem enviar entradas ao Switch
    python -m src.main --dry-run
 
-   # Executa a caçada ao vivo no Nintendo Switch via Raspberry Pi Pico
+   # Executa a caçada ao vivo com janela HUD em tempo real (pressione Q ou ESC para encerrar)
    python -m src.main
+
+   # Executa apenas no terminal sem abrir a janela de vídeo ao vivo
+   python -m src.main --headless
 
    # Inicia um contador zerado para a sessão atual
    python -m src.main --reset-stats
@@ -173,7 +183,7 @@ Saída esperada: `Handshake: b'PONG\n'`.
 
 ### Fase 1 — Núcleo & Hardware
 - [x] Arquitetura Ports & Adapters, motor de estados (`BotEngine`) e suíte de testes unitários (`pytest`).
-- [x] Calibrador interativo de ROIs (`calibrate_roi.py`) e Modo Sombra ao vivo (`live_shadow.py`).
+- [x] Calibrador interativo de ROIs (`calibrate_roi.py`), controle remoto via teclado (`remote_control.py`) e Modo Sombra ao vivo (`live_shadow.py`).
 - [x] Armazenamento persistente de sessões e retomada automática entre dias diferentes (`JsonHuntRepository`, `--session-id`, `--reset-stats`).
 - [x] Integração física com Raspberry Pi Pico (USB HID) + conversor serial CP2102 (`PicoSerialControllerAdapter`).
 
@@ -185,7 +195,7 @@ Saída esperada: `Handshake: b'PONG\n'`.
 
 ### Fase 3 — Interface & Modos de Exibição
 - [ ] **Tela de Seleção (Launcher):** Interface inicial para escolher o jogo, a rotina, os parâmetros da tarefa, o hardware (`Dry-Run` vs `Pico COMx`) e o modo de visualização.
-- [ ] **Modo Compacto (HUD Nativo):** Janela minimizável exibindo apenas o vídeo do Switch com as informações e ROIs sobrepostas na tela.
+- [x] **Modo Compacto (HUD Nativo):** Janela redimensionável exibindo o vídeo do Switch com HUD de status em tempo real (estado, tentativas, tempo acumulado, botões pressionados) e ROIs sobrepostas (`LiveHudMonitor`).
 - [ ] **Modo Dashboard Estilizado:** Interface visual completa com sprite do alvo, contadores em tempo real, histórico de tentativas/Natures e controles de Pausa/Parada.
 
 ### Fase 4 — Streaming & Gravação (OBS Studio)
@@ -195,7 +205,7 @@ Saída esperada: `Handshake: b'PONG\n'`.
 
 ### Fase 5 — Expansão para Outros Jogos
 - [ ] **Pokémon Sword & Shield:** Detecção por *time-delta* em encontros estáticos/selvagens, Dynamax Adventures e ciclo de ovos (Método Masuda).
-- [ ] **Pokémon Scarlet & Violet:** Automação de piquenique/ovos (Método Masuda), Mass Outbreaks (*Let's Go*) e *Mass Release* de Boxes.
+- [ ] **Pokémon Scarlet & Violet:** Automação de piquenique/ovos (Método Masuda), Mass Outbreaks (*Let's Go* auto-battles) e *Mass Release* de Boxes.
 
 ---
 
