@@ -121,10 +121,14 @@ def main() -> None:
     session_id = args.session_id or f"{profile.game}_{profile.hunt_type}_{profile.target}"
     repository = JsonHuntRepository(base_dir=Path("data/sessions"))
 
+    target_fps = max(1, int(hardware_cfg["capture"].get("fps", 60)))
+    poll_interval = 0.0 if args.fixture_dir is None else (1.0 / target_fps)
+
     engine = BotEngine(
         capture=capture,
         controller=controller,
         routine=routine,
+        poll_interval_seconds=poll_interval,
         repository=repository,
         session_id=session_id,
         reset_stats=args.reset_stats,

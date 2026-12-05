@@ -1,91 +1,148 @@
+import logging
 from pathlib import Path
+import threading
+import time
 import cv2
 import numpy as np
 from src.core.ports import VideoCapturePort
 
+logger = logging.getLogger(__name__)
+
 
 class OpenCVCaptureAdapter(VideoCapturePort):
-    """Live video capture adapter backed by OpenCV VideoCapture."""
+    """Live HDMI capture card adapter locked to the console's native frame rate."""
 
     def __init__(
         self,
-        device_index: int = 1,
+        device_index: int = 0,
         width: int = 1280,
         height: int = 720,
         fps: int = 60,
         use_dshow: bool = True,
+        fourcc: str = "MJPG",
     ) -> None:
         self._device_index = device_index
         self._width = width
         self._height = height
         self._fps = fps
         self._use_dshow = use_dshow
-        self._capture: cv2.VideoCapture | None = None
+        self._fourcc = fourcc
+        self._cap: cv2.VideoCapture | None = None
+
+        self._cond = threading.Condition()
+        self._running = False
+        self._thread: threading.Thread | None = None
+        self._latest_frame: np.ndarray | None = None
+        self._frame_id = 0
+        self._last_returned_id = 0
+        self._measured_fps = 0.0
+
+    @property
+    def measured_fps(self) -> float:
+        return self._measured_fps
 
     def open(self) -> None:
-        api_preference = cv2.CAP_DSHOW if self._use_dshow else cv2.CAP_ANY
-        capture = cv2.VideoCapture(self._device_index, api_preference)
-        capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-        capture.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
-        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
-        capture.set(cv2.CAP_PROP_FPS, self._fps)
+        backend = cv2.CAP_DSHOW if self._use_dshow else cv2.CAP_ANY
+        cap = cv2.VideoCapture(self._device_index, backend)
+        if not cap.isOpened():
+            raise RuntimeError(f"Não foi possível abrir o dispositivo de captura {self._device_index}.")
 
-        if not capture.isOpened():
-            capture.release()
-            raise RuntimeError(f"Unable to open video capture device at index {self._device_index}.")
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
+        cap.set(cv2.CAP_PROP_FPS, self._fps)
+        if self._fourcc:
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*self._fourcc))
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
-        self._capture = capture
+        fourcc_int = int(cap.get(cv2.CAP_PROP_FOURCC))
+        actual_fourcc = "".join(chr((fourcc_int >> (8 * i)) & 0xFF) for i in range(4))
+        actual_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        actual_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        logger.info(
+            "Captura iniciada: %dx%d | Codec: %s | Backend: %s",
+            actual_w,
+            actual_h,
+            actual_fourcc,
+            "DSHOW" if self._use_dshow else "MSMF",
+        )
+
+        self._cap = cap
+        self._latest_frame = None
+        self._frame_id = 0
+        self._last_returned_id = 0
+        self._measured_fps = 0.0
+        self._running = True
+        self._thread = threading.Thread(target=self._capture_loop, daemon=True)
+        self._thread.start()
+
+    def _capture_loop(self) -> None:
+        window_start = time.perf_counter()
+        window_frames = 0
+        while self._running and self._cap is not None:
+            ok, frame = self._cap.read()
+            if not ok or frame is None:
+                continue
+            window_frames += 1
+            now = time.perf_counter()
+            elapsed = now - window_start
+            if elapsed >= 0.5:
+                self._measured_fps = window_frames / elapsed
+                window_start = now
+                window_frames = 0
+            with self._cond:
+                self._latest_frame = frame
+                self._frame_id += 1
+                self._cond.notify_all()
 
     def read_frame(self) -> np.ndarray:
-        if self._capture is None:
-            raise RuntimeError("Capture device is not open. Call open() first.")
+        if self._cap is None or not self._running:
+            raise RuntimeError("Dispositivo de captura não está aberto.")
 
-        success, frame = self._capture.read()
-        if not success or frame is None:
-            raise RuntimeError("Failed to read frame from video capture device.")
-
-        return frame
+        with self._cond:
+            if self._frame_id <= self._last_returned_id:
+                self._cond.wait(timeout=1.0)
+            if self._latest_frame is None:
+                raise RuntimeError("Falha ao ler frame da placa de captura (timeout).")
+            self._last_returned_id = self._frame_id
+            return self._latest_frame.copy()
 
     def close(self) -> None:
-        if self._capture is not None:
-            self._capture.release()
-            self._capture = None
+        self._running = False
+        with self._cond:
+            self._cond.notify_all()
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+            self._thread = None
+        if self._cap is not None:
+            self._cap.release()
+            self._cap = None
 
 
 class ImageFixtureCaptureAdapter(VideoCapturePort):
-    """Offline capture adapter that replays static image files for testing and dry-runs."""
+    """Offline frame reader for deterministic tests and dry-run replay."""
 
-    def __init__(self, image_paths: list[Path], loop: bool = True) -> None:
+    def __init__(self, image_paths: list[Path], loop: bool = False) -> None:
         if not image_paths:
-            raise ValueError("At least one fixture image path must be provided.")
+            raise ValueError("image_paths não pode estar vazio.")
         self._image_paths = image_paths
         self._loop = loop
-        self._frames: list[np.ndarray] = []
-        self._cursor = 0
+        self._index = 0
 
     def open(self) -> None:
-        loaded: list[np.ndarray] = []
-        for path in self._image_paths:
-            frame = cv2.imread(str(path))
-            if frame is None:
-                raise FileNotFoundError(f"Could not load fixture image: {path}")
-            loaded.append(frame)
-        self._frames = loaded
-        self._cursor = 0
+        self._index = 0
 
     def read_frame(self) -> np.ndarray:
-        if not self._frames:
-            raise RuntimeError("Fixture adapter is not open. Call open() first.")
-
-        if self._cursor >= len(self._frames):
+        if self._index >= len(self._image_paths):
             if not self._loop:
-                raise StopIteration("No more fixture frames available.")
-            self._cursor = 0
+                raise StopIteration("Todos os frames de fixture foram consumidos.")
+            self._index = 0
 
-        frame = self._frames[self._cursor].copy()
-        self._cursor += 1
+        path = self._image_paths[self._index]
+        self._index += 1
+        frame = cv2.imread(str(path))
+        if frame is None:
+            raise FileNotFoundError(f"Não foi possível carregar a imagem: {path}")
         return frame
 
     def close(self) -> None:
-        self._frames.clear()
-        self._cursor = 0
+        pass
