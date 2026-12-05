@@ -5,7 +5,9 @@ import yaml
 
 from src.adapters.capture.opencv_capture import ImageFixtureCaptureAdapter, OpenCVCaptureAdapter
 from src.adapters.controller.mock_controller import MockControllerAdapter
+from src.adapters.controller.pico_serial_controller import PicoSerialControllerAdapter
 from src.adapters.persistence.json_hunt_repository import JsonHuntRepository
+from src.adapters.ui.live_hud import LiveHudMonitor
 from src.core.engine import BotEngine
 from src.core.ports import ControllerPort, VideoCapturePort
 from src.games.firered.detectors import FireRedStarterDetector
@@ -40,9 +42,13 @@ def build_controller(hardware_cfg: dict, dry_run: bool) -> ControllerPort:
     driver = "mock" if dry_run else str(hardware_cfg["controller"]["driver"])
     if driver == "mock":
         return MockControllerAdapter(real_time_delays=True)
-    raise NotImplementedError(
-        f"Driver '{driver}' ainda não implementado. Use --dry-run enquanto a Raspberry Pi Pico não chega."
-    )
+    if driver == "pico_serial":
+        ctrl_cfg = hardware_cfg["controller"]
+        return PicoSerialControllerAdapter(
+            port=str(ctrl_cfg["serial_port"]),
+            baud_rate=int(ctrl_cfg.get("baud_rate", 115200)),
+        )
+    raise NotImplementedError(f"Driver '{driver}' não suportado.")
 
 
 def parse_args() -> argparse.Namespace:
@@ -81,6 +87,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Zera o contador salvo da sessão antes de iniciar.",
     )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Executa apenas no terminal sem abrir a janela de vídeo ao vivo.",
+    )
     return parser.parse_args()
 
 
@@ -95,8 +106,17 @@ def main() -> None:
     detector = FireRedStarterDetector(profile)
     routine = FireRedStarterRoutine(detector=detector, real_time_delays=True)
 
-    capture = build_capture(hardware_cfg, args.fixture_dir)
-    controller = build_controller(hardware_cfg, dry_run=args.dry_run)
+    raw_capture = build_capture(hardware_cfg, args.fixture_dir)
+    raw_controller = build_controller(hardware_cfg, dry_run=args.dry_run)
+
+    hud: LiveHudMonitor | None = None
+    if not args.headless:
+        hud = LiveHudMonitor(profile=profile, detector=detector)
+        capture: VideoCapturePort = hud.wrap_capture(raw_capture)
+        controller: ControllerPort = hud.wrap_controller(raw_controller, raw_capture)
+    else:
+        capture = raw_capture
+        controller = raw_controller
 
     session_id = args.session_id or f"{profile.game}_{profile.hunt_type}_{profile.target}"
     repository = JsonHuntRepository(base_dir=Path("data/sessions"))
@@ -108,6 +128,7 @@ def main() -> None:
         repository=repository,
         session_id=session_id,
         reset_stats=args.reset_stats,
+        on_step=hud.update_step if hud is not None else None,
     )
     final_status = engine.run()
 

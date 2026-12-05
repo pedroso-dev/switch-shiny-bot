@@ -1,10 +1,11 @@
+from collections.abc import Callable
 from datetime import datetime, timezone
 import logging
 import time
 
 from src.core.models import HuntSession, HuntStats
 from src.core.ports import ControllerPort, HuntRepositoryPort, VideoCapturePort
-from src.core.routine import HuntRoutine, RoutineStatus
+from src.core.routine import HuntRoutine, RoutineStatus, StepResult
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ class BotEngine:
         repository: HuntRepositoryPort | None = None,
         session_id: str | None = None,
         reset_stats: bool = False,
+        on_step: Callable[[StepResult, HuntStats], None] | None = None,
     ) -> None:
         self._capture = capture
         self._controller = controller
@@ -30,6 +32,7 @@ class BotEngine:
         self._repository = repository
         self._session_id = session_id
         self._reset_stats = reset_stats
+        self._on_step = on_step
 
         if self._repository and self._session_id:
             self._initialize_session()
@@ -97,6 +100,9 @@ class BotEngine:
 
                     result = self._routine.step(frame, self._controller, self.stats)
                     steps += 1
+
+                    if self._on_step is not None:
+                        self._on_step(result, self.stats)
 
                     if (
                         self.stats.attempts != last_saved_attempts
