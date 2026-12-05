@@ -2,9 +2,9 @@ import time
 import board
 import busio
 import digitalio
+import supervisor
 import usb_hid
 
-# LED onboard pisca ao processar comandos seriais válidos
 led = digitalio.DigitalInOut(board.LED)
 led.direction = digitalio.Direction.OUTPUT
 
@@ -46,11 +46,14 @@ held_dpad = set()
 report = bytearray(8)
 
 
-def send_report() -> None:
+def send_report() -> bool:
+    if not supervisor.runtime.usb_connected:
+        return False
+
     report[0] = held_buttons & 0xFF
     report[1] = (held_buttons >> 8) & 0xFF
 
-    hat = 0x08  # Neutro
+    hat = 0x08
     if "UP" in held_dpad and "RIGHT" in held_dpad:
         hat = 0x01
     elif "DOWN" in held_dpad and "RIGHT" in held_dpad:
@@ -66,12 +69,17 @@ def send_report() -> None:
                 break
 
     report[2] = hat
-    report[3] = 0x80  # LX neutro
-    report[4] = 0x80  # LY neutro
-    report[5] = 0x80  # RX neutro
-    report[6] = 0x80  # RY neutro
+    report[3] = 0x80
+    report[4] = 0x80
+    report[5] = 0x80
+    report[6] = 0x80
     report[7] = 0x00
-    gamepad.send_report(report)
+
+    try:
+        gamepad.send_report(report)
+        return True
+    except OSError:
+        return False
 
 
 def set_button(name: str, pressed: bool) -> bool:
@@ -92,14 +100,13 @@ def set_button(name: str, pressed: bool) -> bool:
     return False
 
 
-def release_all() -> None:
+def release_all() -> bool:
     global held_buttons
     held_buttons = 0
     held_dpad.clear()
-    send_report()
+    return send_report()
 
 
-release_all()
 buffer = b""
 
 while True:
@@ -120,30 +127,32 @@ while True:
 
         if action == "PING":
             uart.write(b"PONG\n")
+        elif action == "STATUS":
+            uart.write(b"USB=1\n" if supervisor.runtime.usb_connected else b"USB=0\n")
         elif action == "RELEASE_ALL":
-            release_all()
-            uart.write(b"OK\n")
+            uart.write(b"OK\n" if release_all() else b"ERR_NO_USB\n")
         elif action == "HOLD" and len(parts) == 2:
             if set_button(parts[1], True):
-                send_report()
-                uart.write(b"OK\n")
+                uart.write(b"OK\n" if send_report() else b"ERR_NO_USB\n")
             else:
                 uart.write(b"ERR_BTN\n")
         elif action == "RELEASE" and len(parts) == 2:
             if set_button(parts[1], False):
-                send_report()
-                uart.write(b"OK\n")
+                uart.write(b"OK\n" if send_report() else b"ERR_NO_USB\n")
             else:
                 uart.write(b"ERR_BTN\n")
         elif action == "PRESS" and len(parts) >= 2:
             btn = parts[1]
             duration_ms = int(parts[2]) if len(parts) >= 3 else 80
             if set_button(btn, True):
-                send_report()
-                time.sleep(duration_ms / 1000.0)
-                set_button(btn, False)
-                send_report()
-                uart.write(b"OK\n")
+                if send_report():
+                    time.sleep(duration_ms / 1000.0)
+                    set_button(btn, False)
+                    send_report()
+                    uart.write(b"OK\n")
+                else:
+                    set_button(btn, False)
+                    uart.write(b"ERR_NO_USB\n")
             else:
                 uart.write(b"ERR_BTN\n")
         else:
