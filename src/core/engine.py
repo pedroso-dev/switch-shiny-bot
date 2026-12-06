@@ -58,6 +58,13 @@ class BotEngine:
         self.stats.status = saved.status
         self.stats.metadata = dict(saved.metadata)
         self.stats.session_started_at = datetime.now(timezone.utc)
+        
+        if saved.status == "COMPLETED":
+            logger.warning(
+                "Atenção: a sessão '%s' já está marcada como COMPLETED (Shiny já registrado anteriormente). "
+                "Use --reset-stats se quiser iniciar uma nova contagem do zero.",
+                self._session_id,
+            )
 
         logger.info(
             "Retomando sessão '%s': %d tentativas acumuladas | Tempo total: %s.",
