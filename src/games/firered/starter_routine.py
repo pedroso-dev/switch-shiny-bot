@@ -75,6 +75,11 @@ class FireRedStarterRoutine(HuntRoutine):
                 )
 
             if self._real_time_delays and time.monotonic() < self._waiting_summary_until:
+                header_diff, white_ratio, bgr = self._detector.measure_summary_screen(frame)
+                if header_diff < getattr(self, "_best_header_diff", 999.0):
+                    self._best_header_diff = header_diff
+                    self._best_white_ratio = white_ratio
+                    self._best_header_bgr = bgr
                 return StepResult(
                     status=RoutineStatus.RUNNING,
                     state_name=self.state.value,
@@ -83,15 +88,23 @@ class FireRedStarterRoutine(HuntRoutine):
 
             self._summary_attempts += 1
             if self._summary_attempts > 3:
+                best_diff = getattr(self, "_best_header_diff", 999.0)
+                best_white = getattr(self, "_best_white_ratio", 0.0)
+                best_bgr = getattr(self, "_best_header_bgr", (0, 0, 0))
                 self._summary_attempts = 0
                 self._waiting_summary_until = 0.0
+                self._best_header_diff = 999.0
                 self.state = StarterState.SOFT_RESET
                 return StepResult(
                     status=RoutineStatus.RUNNING,
                     state_name=self.state.value,
-                    message="Summary não abriu após 3 tentativas. Reiniciando ciclo via soft-reset...",
+                    message=(
+                        f"Summary não abriu após 3 tentativas (diff={best_diff}, "
+                        f"white={best_white}, bgr={best_bgr}). Reiniciando via soft-reset..."
+                    ),
                 )
 
+            self._best_header_diff = 999.0
             self._open_summary_sequence(controller)
             self._waiting_summary_until = time.monotonic() + 2.0 if self._real_time_delays else 0.0
             return StepResult(

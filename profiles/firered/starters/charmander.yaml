@@ -27,9 +27,9 @@ rois:
 
 reference_colors_bgr:
   lab_table: [135, 165, 167]
-  summary_header: [161, 221, 226]
+  summary_header: [158, 215, 220]
 
 thresholds:
   shiny_star_min_gold_ratio: 0.022
   shiny_border_min_cyan_ratio: 0.018
-  screen_match_max_bgr_diff: 8.0
+  screen_match_max_bgr_diff: 16.0
