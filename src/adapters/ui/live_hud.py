@@ -6,7 +6,7 @@ import numpy as np
 from src.adapters.capture.opencv_capture import ImageFixtureCaptureAdapter
 from src.core.models import Button, HuntStats, NormalizedROI
 from src.core.ports import ControllerPort, VideoCapturePort
-from src.core.routine import StepResult
+from src.core.routine import RoutineStatus, StepResult
 from src.games.firered.detectors import FireRedStarterDetector
 from src.games.firered.profile import FireRedStarterProfile
 
@@ -25,6 +25,8 @@ class LiveHudMonitor:
         self._window_name = window_name
         self._capture_source: VideoCapturePort | None = None
         self._last_frame: np.ndarray | None = None
+        self._shiny_frame: np.ndarray | None = None
+        self._shiny_found = False
         self._state_name = "STARTING"
         self._status_message = "Inicializando..."
         self._last_action = "Nenhuma"
@@ -32,6 +34,10 @@ class LiveHudMonitor:
         self._elapsed = "00:00:00"
         self._window_initialized = False
         self._frame_timestamps: deque[float] = deque(maxlen=60)
+
+    @property
+    def is_shiny_found(self) -> bool:
+        return self._shiny_found
 
     def wrap_capture(self, capture: VideoCapturePort) -> VideoCapturePort:
         self._capture_source = capture
@@ -46,6 +52,12 @@ class LiveHudMonitor:
             self._status_message = result.message
         self._attempts = stats.attempts
         self._elapsed = stats.format_elapsed()
+
+        if result.status == RoutineStatus.SHINY_FOUND:
+            self._shiny_found = True
+            if self._last_frame is not None:
+                self._shiny_frame = self._last_frame.copy()
+
         if self._last_frame is not None:
             self.render(self._last_frame, new_frame=False)
 
@@ -54,7 +66,7 @@ class LiveHudMonitor:
         if self._last_frame is not None:
             self.render(self._last_frame, new_frame=False)
 
-    def render(self, frame: np.ndarray, new_frame: bool = True) -> None:
+    def render(self, frame: np.ndarray, new_frame: bool = True, allow_exit_key: bool = True) -> None:
         self._last_frame = frame
         if new_frame:
             self._frame_timestamps.append(time.perf_counter())
@@ -84,14 +96,24 @@ class LiveHudMonitor:
         self._draw_roi(canvas, self._profile.rois.shiny_star, "shiny_star", (0, 215, 255))
 
         overlay = canvas.copy()
-        cv2.rectangle(overlay, (0, 0), (canvas.shape[1], 74), (15, 15, 15), -1)
-        cv2.addWeighted(overlay, 0.80, canvas, 0.20, 0, canvas)
+        bar_bg = (15, 45, 75) if self._shiny_found else (15, 15, 15)
+        cv2.rectangle(overlay, (0, 0), (canvas.shape[1], 74), bar_bg, -1)
+        cv2.addWeighted(overlay, 0.85, canvas, 0.15, 0, canvas)
 
-        header_text = (
-            f"Estado: {self._state_name} | Tentativas: {self._attempts} | "
-            f"Tempo: {self._elapsed} | {fps_label}"
-        )
-        cv2.putText(canvas, header_text, (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.56, (80, 235, 120), 2, cv2.LINE_AA)
+        if self._shiny_found:
+            header_text = (
+                f"SHINY DETECTADO! Tentativa: {self._attempts} | Tempo: {self._elapsed} | "
+                "Controle desconectado - [Q] ou [ESC] para fechar"
+            )
+            header_color = (0, 230, 255)
+        else:
+            header_text = (
+                f"Estado: {self._state_name} | Tentativas: {self._attempts} | "
+                f"Tempo: {self._elapsed} | {fps_label}"
+            )
+            header_color = (80, 235, 120)
+
+        cv2.putText(canvas, header_text, (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.56, header_color, 2, cv2.LINE_AA)
         cv2.putText(
             canvas,
             f"Acao: {self._last_action} | Log: {self._status_message[:95]}",
@@ -110,13 +132,46 @@ class LiveHudMonitor:
 
         cv2.imshow(self._window_name, canvas)
         key = cv2.waitKey(1) & 0xFF
-        if key in (ord("q"), ord("Q"), 27):
+        if allow_exit_key and key in (ord("q"), ord("Q"), 27):
             raise KeyboardInterrupt("Janela de monitoramento fechada pelo usuario.")
+
+    def wait_for_acknowledgement(self, beep_interval_seconds: float = 4.0) -> None:
+        frame = self._shiny_frame if self._shiny_frame is not None else self._last_frame
+        if frame is None:
+            return
+
+        self._last_action = "AGUARDANDO CONFIRMACAO"
+        last_beep = 0.0
+        try:
+            while True:
+                now = time.monotonic()
+                if now - last_beep >= beep_interval_seconds:
+                    self._play_reminder_beep()
+                    last_beep = now
+
+                self.render(frame, new_frame=False, allow_exit_key=False)
+                if cv2.getWindowProperty(self._window_name, cv2.WND_PROP_VISIBLE) < 1:
+                    break
+
+                key = cv2.waitKey(50) & 0xFF
+                if key in (ord("q"), ord("Q"), 27):
+                    break
+        finally:
+            self.close()
 
     def close(self) -> None:
         if self._window_initialized:
             cv2.destroyAllWindows()
             self._window_initialized = False
+
+    def _play_reminder_beep(self) -> None:
+        try:
+            import winsound
+
+            winsound.Beep(1175, 200)
+            winsound.Beep(1568, 250)
+        except Exception:
+            pass
 
     def _draw_roi(
         self,
@@ -148,7 +203,8 @@ class _HudCaptureProxy(VideoCapturePort):
         return frame
 
     def close(self) -> None:
-        self._hud.close()
+        if not self._hud.is_shiny_found:
+            self._hud.close()
         self._inner.close()
 
 

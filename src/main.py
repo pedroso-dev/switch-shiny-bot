@@ -10,6 +10,7 @@ from src.adapters.persistence.json_hunt_repository import JsonHuntRepository
 from src.adapters.ui.live_hud import LiveHudMonitor
 from src.core.engine import BotEngine
 from src.core.ports import ControllerPort, VideoCapturePort
+from src.core.routine import RoutineStatus
 from src.games.firered.detectors import FireRedStarterDetector
 from src.games.firered.profile import FireRedStarterProfile
 from src.games.firered.starter_routine import FireRedStarterRoutine
@@ -142,6 +143,9 @@ def main() -> None:
         engine.stats.attempts,
         engine.stats.format_elapsed(),
     )
+    
+    if hud is not None and final_status == RoutineStatus.SHINY_FOUND:
+        hud.wait_for_acknowledgement()
 
 
 if __name__ == "__main__":

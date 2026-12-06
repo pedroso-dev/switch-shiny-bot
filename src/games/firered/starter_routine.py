@@ -124,16 +124,25 @@ class FireRedStarterRoutine(HuntRoutine):
 
             stats.attempts += 1
             evaluation = self._detector.evaluate_summary(frame)
+            near_miss = (
+                evaluation.gold_star_ratio >= 0.008
+                or evaluation.cyan_border_ratio >= 0.008
+            )
 
-            if evaluation.is_shiny:
+            if evaluation.is_shiny or near_miss:
                 saved_path = self._save_shiny_evidence(frame, stats.attempts)
                 self._play_alert_sound()
                 self.state = StarterState.COMPLETED
+                label = (
+                    "SHINY ENCONTRADO"
+                    if evaluation.is_shiny
+                    else "POSSÍVEL SHINY (CONFERIR MANUALMENTE)"
+                )
                 return StepResult(
                     status=RoutineStatus.SHINY_FOUND,
                     state_name=self.state.value,
                     message=(
-                        f"SHINY ENCONTRADO na tentativa {stats.attempts}! "
+                        f"{label} na tentativa {stats.attempts}! "
                         f"(star={evaluation.gold_star_ratio}, border={evaluation.cyan_border_ratio}) "
                         f"Salvo em: {saved_path}"
                     ),
