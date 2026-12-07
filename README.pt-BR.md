@@ -132,18 +132,19 @@ Saída esperada: `Handshake: b'PONG\n'` e `USB Status: b'USB=1\n'` (quando conec
    - Selecione o índice do dispositivo de vídeo correspondente ao seu Nintendo Switch.
    - Pressione **`s`** para salvar frames limpos de referência em `tests/fixtures/` ou **`q`** para sair.
 
-4. **Configure o perfil de hardware** in `profiles/hardware.example.yaml`:
+4. **Configure o perfil de hardware** em `profiles/hardware.example.yaml` *(a autodeteção localiza ambos os dispositivos automaticamente mesmo após reiniciar o PC)*:
    ```yaml
    capture:
-     device_index: 1
+     device_name: "USB Video" # localizado pelo nome amigável do dispositivo no Windows
+     device_index: 0          # índice de fallback caso device_name não seja encontrado
      width: 1280
      height: 720
      fps: 60
      use_dshow: true
 
    controller:
-     driver: "pico_serial" # opções: "mock" | "pico_serial"
-     serial_port: "COM5"
+     driver: "pico_serial"    # opções: "mock" | "pico_serial"
+     serial_port: "auto"      # detecta o CP2102 via VID/PID 10C4:EA60 (ou informe "COM5")
      baud_rate: 115200
    ```
 
@@ -167,7 +168,7 @@ Saída esperada: `Handshake: b'PONG\n'` e `USB Status: b'USB=1\n'` (quando conec
    # Simula os comandos de controle sem enviar entradas ao Switch
    python -m src.main --dry-run
 
-   # Executa a caçada ao vivo com janela HUD em tempo real (pressione Q ou ESC para encerrar)
+   # Executa a caçada ao vivo com janela HUD em tempo real (desconecta o controle e emite bipes ao achar Shiny; pressione Q ou ESC para fechar)
    python -m src.main
 
    # Executa apenas no terminal sem abrir a janela de vídeo ao vivo
@@ -185,10 +186,10 @@ Saída esperada: `Handshake: b'PONG\n'` e `USB Status: b'USB=1\n'` (quando conec
 - [x] Arquitetura Ports & Adapters, motor de estados (`BotEngine`) e suíte de testes unitários (`pytest`).
 - [x] Calibrador interativo de ROIs (`calibrate_roi.py`), controle remoto via teclado (`remote_control.py`) e Modo Sombra ao vivo (`live_shadow.py`).
 - [x] Armazenamento persistente de sessões e retomada automática entre dias diferentes (`JsonHuntRepository`, `--session-id`, `--reset-stats`).
-- [x] Integração física com Raspberry Pi Pico (USB HID) + conversor serial CP2102 (`PicoSerialControllerAdapter`).
+- [x] Integração física com Raspberry Pi Pico (USB HID) + conversor serial CP2102 (`PicoSerialControllerAdapter`) com descoberta automática de porta serial por VID/PID e placa de captura por nome.
 
 ### Fase 2 — Rotinas Pokémon FireRed / LeafGreen
-- [x] **Shiny Hunt de Iniciais (Soft-Reset):** Detecção dupla (estrela dourada + moldura ciano) e reinício automático com perfil calibrado para Charmander.
+- [x] **Shiny Hunt de Iniciais (Soft-Reset):** Detecção dupla (estrela dourada + moldura ciano), trava *fail-safe* `near-miss`, alerta visual/sonoro persistente e reinício automático com perfil calibrado para Charmander.
 - [ ] **Expansão de Perfis de Iniciais:** Calibração de ROIs e cores de referência para Bulbasaur e Squirtle.
 - [ ] **Busca por Nature Específica:** Leitura da *Nature* na aba *Trainer Memo* do *Summary* (para iniciais, presentes e encontros selvagens), encerrando ao encontrar uma das *Natures* desejadas.
 - [ ] **Treinamento de EVs Automatizado:** Ciclo de batalha em rotas fixas com leitura da caixa de derrota/XP, cálculo automático de KOs necessários (considerando *Macho Brace* e *Pokérus*) e parada exata ao atingir a meta (ex.: `252` EVs).
