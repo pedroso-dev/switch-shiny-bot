@@ -20,8 +20,10 @@ class OpenCVCaptureAdapter(VideoCapturePort):
         fps: int = 60,
         use_dshow: bool = True,
         fourcc: str = "MJPG",
+        device_name: str | None = None,
     ) -> None:
         self._device_index = device_index
+        self._device_name = device_name
         self._width = width
         self._height = height
         self._fps = fps
@@ -41,11 +43,43 @@ class OpenCVCaptureAdapter(VideoCapturePort):
     def measured_fps(self) -> float:
         return self._measured_fps
 
+    def _resolve_device_index(self, backend: int) -> int:
+        if not self._device_name:
+            return self._device_index
+
+        try:
+            from cv2_enumerate_cameras import enumerate_cameras
+
+            target = self._device_name.strip().lower()
+            cameras = list(enumerate_cameras(backend))
+
+            for cam in cameras:
+                if cam.name.strip().lower() == target:
+                    logger.info("Placa de captura '%s' localizada no índice %d.", cam.name, cam.index)
+                    return int(cam.index)
+
+            for cam in cameras:
+                if target in cam.name.strip().lower():
+                    logger.info("Placa de captura '%s' localizada (parcial) no índice %d.", cam.name, cam.index)
+                    return int(cam.index)
+
+            logger.warning(
+                "Dispositivo '%s' não encontrado entre %s. Usando fallback device_index=%d.",
+                self._device_name,
+                [(c.index, c.name) for c in cameras],
+                self._device_index,
+            )
+        except ImportError:
+            logger.warning("cv2_enumerate_cameras não instalado; usando device_index=%d.", self._device_index)
+
+        return self._device_index
+
     def open(self) -> None:
         backend = cv2.CAP_DSHOW if self._use_dshow else cv2.CAP_ANY
-        cap = cv2.VideoCapture(self._device_index, backend)
+        resolved_index = self._resolve_device_index(backend)
+        cap = cv2.VideoCapture(resolved_index, backend)
         if not cap.isOpened():
-            raise RuntimeError(f"Não foi possível abrir o dispositivo de captura {self._device_index}.")
+            raise RuntimeError(f"Não foi possível abrir o dispositivo de captura {resolved_index}.")
 
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)

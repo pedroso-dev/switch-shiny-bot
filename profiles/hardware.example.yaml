@@ -1,5 +1,6 @@
 capture:
-  device_index: 1
+  device_name: "USB Video"
+  device_index: 0
   width: 1280
   height: 720
   fps: 60
@@ -7,5 +8,5 @@ capture:
 
 controller:
   driver: "pico_serial" # options: "mock" | "pico_serial"
-  serial_port: "COM5"
+  serial_port: "auto"
   baud_rate: 115200

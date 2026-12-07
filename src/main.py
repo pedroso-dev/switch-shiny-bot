@@ -31,11 +31,12 @@ def build_capture(hardware_cfg: dict, fixture_dir: Path | None) -> VideoCaptureP
 
     cap_cfg = hardware_cfg["capture"]
     return OpenCVCaptureAdapter(
-        device_index=int(cap_cfg["device_index"]),
+        device_index=int(cap_cfg.get("device_index", 0)),
         width=int(cap_cfg["width"]),
         height=int(cap_cfg["height"]),
         fps=int(cap_cfg["fps"]),
         use_dshow=bool(cap_cfg.get("use_dshow", True)),
+        device_name=cap_cfg.get("device_name"),
     )
 
 
