@@ -3,3 +3,4 @@ numpy>=2.0.0
 PyYAML>=6.0.0
 pyserial>=3.5
 pytest>=8.0.0
+cv2-enumerate-cameras>=1.4.0
