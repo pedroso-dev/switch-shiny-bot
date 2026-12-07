@@ -102,3 +102,53 @@ class PicoSerialControllerAdapter(ControllerPort):
 
         assert last_error is not None
         raise last_error
+
+    def press(self, button: Button, duration_ms: int = 80, wait_after_ms: int = 100) -> None:
+        self._send_command(
+            f"PRESS {button.value} {int(duration_ms)}",
+            extra_timeout_s=max(0.0, duration_ms / 1000.0),
+        )
+        if wait_after_ms > 0:
+            time.sleep(wait_after_ms / 1000.0)
+
+    def hold(self, button: Button) -> None:
+        self._send_command(f"HOLD {button.value}")
+
+    def release(self, button: Button) -> None:
+        self._send_command(f"RELEASE {button.value}")
+
+    def release_all(self) -> None:
+        self._send_command("RELEASE_ALL")
+
+    def disconnect(self) -> None:
+        if self._serial is not None:
+            try:
+                self._serial.close()
+            finally:
+                self._serial = None
+                logger.info("[PicoSerialController] Disconnected from %s", self._active_port or self._port)
+
+    def _send_command(self, command: str, extra_timeout_s: float = 0.0) -> None:
+        conn = self._ensure_connected()
+        previous_timeout = getattr(conn, "timeout", self._timeout)
+        required_timeout = self._timeout + extra_timeout_s
+
+        if hasattr(conn, "timeout") and required_timeout > previous_timeout:
+            conn.timeout = required_timeout
+
+        try:
+            conn.write(f"{command}\n".encode("ascii"))
+            reply = conn.readline().decode("utf-8", errors="ignore").strip()
+        finally:
+            if hasattr(conn, "timeout") and required_timeout > previous_timeout:
+                conn.timeout = previous_timeout
+
+        if reply != "OK":
+            raise RuntimeError(
+                f"Unexpected response from Pico for command '{command}': {reply!r}."
+            )
+
+    def _ensure_connected(self) -> Any:
+        if self._serial is None or not getattr(self._serial, "is_open", True):
+            raise RuntimeError("PicoSerialController is not connected.")
+        return self._serial
